@@ -1,0 +1,915 @@
+/*
+ * review hub 2 の見た目 B「キーとランプ」。hub/_review/review-hub.css の後に読む。
+ * 地とカードはつやの無い明るい灰色にし、写真はカードより暗い枠に置く。立体に見せるのは判断のボタンだけで、
+ * 押すと沈み、ボタンのランプが点く。進み具合のバーは、案ごとの丸いランプの列。
+ * ダークモードでは、地とカードを暗い灰色にし、明るい色は写真とランプだけに使う。決まりは docs/design.md にある。
+ */
+
+/* ---- 色のトークン（ライト） ---- */
+:root{
+  --b-resin:#D7DAD8;      /* 樹脂: 本体の面 */
+  --b-deck:#E9ECEA;       /* 天板: 一段高い面 */
+  --b-cap:#F4F6F5;        /* キーの上面 */
+  --b-ink:#252A2D;        /* 刻印 */
+  --b-ink-2:#535B5E;      /* 補助の文字。樹脂の上でも 4.5:1 を超える濃さ */
+  --b-ink-3:#7A8285;
+  --b-window:#2B3134;     /* 表示窓 */
+  --b-window-ink:#E9ECEA;
+  --b-well:#CBCFCD;       /* キーの台の沈んだ面 */
+  --b-field:#DCE0DE;      /* ひと言の欄 */
+  --b-lens:#9DA4A3;       /* 消灯のレンズ */
+  --b-lens-hi:#C9CECD;
+  --b-bar-off:#B3B9B8;
+  --b-bar-off-2:#A3AAA9;
+  --b-ok:#2DBE6C;   --b-ok-g:45,190,108;
+  --b-fix:#F3A41C;  --b-fix-g:243,164,28;
+  --b-hold:#4C8FF2; --b-hold-g:76,143,242;
+  --b-reject:#E5484D; --b-reject-g:229,72,77;
+  --b-key-edge:#FFFFFF;   /* キーの上端が拾う光 */
+  --b-key-side:#A8AFAD;
+  --b-key-side-2:#8E9694;
+  --b-key-hover:#FAFBFA;
+  --b-key-down:#E4E8E6;
+  --b-spill:0%;           /* 点いた灯の光がキーの面に映る量（ダークだけ） */
+  --b-hl:255,255,255; --b-hl-k:1;   /* 縁の明るい刻み */
+  --b-sh:37,42,45;    --b-sh-k:1;   /* 溝と影 */
+  --b-photo:0 0 0 1px rgba(255,255,255,.06),0 10px 40px rgba(0,0,0,.45);
+  --b-bar-bg:rgb(215 218 216 / .92);
+  color-scheme:light;
+}
+/* ---- 色のトークン（ダーク）: 端末がダークで、ライトを選んでいないとき ---- */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]){
+    --b-resin:#272C2E;
+    --b-deck:#30363A;
+    --b-cap:#3B4246;
+    --b-ink:#E6EAE8;
+    --b-ink-2:#A7B0B2;
+    --b-ink-3:#949EA0;
+    --b-window:#191D1F;
+    --b-window-ink:#E6EAE8;
+    --b-well:#212629;
+    --b-field:#24292C;
+    --b-lens:#4E5759;
+    --b-lens-hi:#677174;
+    --b-bar-off:#41494C;
+    --b-bar-off-2:#394144;
+    --b-ok:#3FD884;   --b-ok-g:63,216,132;
+    --b-fix:#FFB547;  --b-fix-g:255,181,71;
+    --b-hold:#79ABFF; --b-hold-g:121,171,255;
+    --b-reject:#FF6B66; --b-reject-g:255,107,102;
+    --b-key-edge:rgba(255,255,255,.10);
+    --b-key-side:#1C2023;
+    --b-key-side-2:#14181A;
+    --b-key-hover:#424A4E;
+    --b-key-down:#2E3437;
+    --b-spill:24%;
+    --b-hl:255,255,255; --b-hl-k:.11;
+    --b-sh:0,0,0;       --b-sh-k:2.4;
+    --b-photo:0 0 0 1px rgba(255,255,255,.08),0 0 60px rgba(214,224,220,.07),0 14px 44px rgba(0,0,0,.6);
+    --b-bar-bg:rgb(39 44 46 / .92);
+    color-scheme:dark;
+  }
+}
+/* ---- 同じ値を、明示してダークを選んだときにも ---- */
+:root[data-theme=dark]{
+  --b-resin:#272C2E;
+  --b-deck:#30363A;
+  --b-cap:#3B4246;
+  --b-ink:#E6EAE8;
+  --b-ink-2:#A7B0B2;
+  --b-ink-3:#949EA0;
+  --b-window:#191D1F;
+  --b-window-ink:#E6EAE8;
+  --b-well:#212629;
+  --b-field:#24292C;
+  --b-lens:#4E5759;
+  --b-lens-hi:#677174;
+  --b-bar-off:#41494C;
+  --b-bar-off-2:#394144;
+  --b-ok:#3FD884;   --b-ok-g:63,216,132;
+  --b-fix:#FFB547;  --b-fix-g:255,181,71;
+  --b-hold:#79ABFF; --b-hold-g:121,171,255;
+  --b-reject:#FF6B66; --b-reject-g:255,107,102;
+  --b-key-edge:rgba(255,255,255,.10);
+  --b-key-side:#1C2023;
+  --b-key-side-2:#14181A;
+  --b-key-hover:#424A4E;
+  --b-key-down:#2E3437;
+  --b-spill:24%;
+  --b-hl:255,255,255; --b-hl-k:.11;
+  --b-sh:0,0,0;       --b-sh-k:2.4;
+  --b-photo:0 0 0 1px rgba(255,255,255,.08),0 0 60px rgba(214,224,220,.07),0 14px 44px rgba(0,0,0,.6);
+  --b-bar-bg:rgb(39 44 46 / .92);
+  color-scheme:dark;
+}
+
+/* ---- 骨組みの変数へ ---- */
+:root{
+  /* 溝（暗い 1px と明るい 1px）と、沈んだ面 */
+  --b-groove:0 0 0 1px rgba(var(--b-sh),calc(.13 * var(--b-sh-k))),0 1px 0 1px rgba(var(--b-hl),calc(.55 * var(--b-hl-k)));
+  --b-sunk:inset 0 1px 3px rgba(var(--b-sh),calc(.22 * var(--b-sh-k))),0 1px 0 rgba(var(--b-hl),calc(.7 * var(--b-hl-k)));
+  --b-window-in:inset 0 2px 8px rgba(0,0,0,.55),0 0 0 1px rgba(var(--b-sh),calc(.25 * var(--b-sh-k))),0 1px 0 1px rgba(var(--b-hl),calc(.6 * var(--b-hl-k)));
+  --b-key-depth:4px;
+
+  --rh-bg:var(--b-resin);
+  --rh-card:var(--b-deck);
+  --rh-ink:var(--b-ink);
+  --rh-sub:var(--b-ink-2);
+  --rh-line:rgba(var(--b-sh),calc(.16 * var(--b-sh-k)));
+  --rh-field:var(--b-field);
+  --rh-latest:var(--b-ink);
+  --rh-focus:var(--b-ink);
+  --rh-danger:var(--b-reject);
+  --rh-primary-bg:var(--b-ink);
+  --rh-primary-ink:var(--b-deck);
+  --rh-ok:var(--b-ok);
+  --rh-fix:var(--b-fix);
+  --rh-hold:var(--b-hold);
+  --rh-reject:var(--b-reject);
+  --rh-on-choice:var(--b-ink);   /* 判断はキーを塗らず、灯で示す */
+  --rh-empty:var(--b-bar-off);
+  /* 見る画面・比べる画面も同じ本体の上。写真だけを暗い窓に入れる */
+  --rh-stage-bg:var(--b-resin);
+  --rh-stage-ink:var(--b-ink);
+  --rh-stage-sub:var(--b-ink-2);
+  --rh-stage-line:rgba(var(--b-sh),calc(.16 * var(--b-sh-k)));
+  --rh-stage-field:var(--b-well);
+  --rh-panel-bg:var(--b-deck);
+  --rh-panel-ink:var(--b-ink);
+  /* ピンは写真の上に立つので、どちらの明るさでも黒鉛色に白の縁 */
+  --rh-pin-bg:#252A2D;
+  --rh-pin-ink:#FFFFFF;
+  --rh-pin-ring:#FFFFFF;
+  --rh-toast-bg:var(--b-ink);
+  --rh-toast-ink:var(--b-deck);
+
+  --rh-font:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+  --rh-font-head:var(--rh-font);
+  --rh-font-num:var(--rh-font);
+  --rh-fs-xs:11.5px;
+  --rh-fs-sm:13px;
+  --rh-fs-md:14px;
+  --rh-fs-lg:17px;
+  --rh-fs-xl:30px;
+  --rh-fs-title:24px;
+  --rh-weight-bold:500;
+
+  --rh-radius-sm:6px;     /* 表示窓 */
+  --rh-radius-md:7px;     /* キー・欄 */
+  --rh-radius-lg:12px;    /* カード */
+  --rh-radius-pill:7px;
+  --rh-shadow-sm:none;
+  --rh-shadow-md:0 8px 24px rgba(var(--b-sh),calc(.2 * var(--b-sh-k)));
+  --rh-shadow-lg:var(--b-photo);
+
+  --rh-page-max:1600px;
+  --rh-gutter:56px;
+  --rh-seg-h:10px;
+  --rh-seg-hit:36px;
+  --rh-seg-gap:6px;
+  --rh-side-w:372px;
+  --rh-thumb-h:64px;
+  --rh-pin-size:28px;
+  --rh-dot-size:12px;
+  --rh-stage-pad:20px;
+  --rh-choice-h:40px;
+
+  --rh-dur-fast:70ms;
+  --rh-dur:160ms;
+  --rh-dur-slow:300ms;    /* 写真の遷移。長いとスマホのスワイプが効かない */
+  --rh-dur-cut:1100ms;
+  --rh-ease:cubic-bezier(.3,0,.2,1);
+  --rh-open-transition:none;
+}
+
+html{background:var(--b-resin)}
+body{font-size:var(--rh-fs-md);line-height:1.7;font-feature-settings:"palt" 1}
+:where(h1,h2,h3,p,.rh-v-title,.rh-c-name,.rh-v-section-desc,.rh-v-pinitem-text,.rh-v-desc){word-break:auto-phrase;text-wrap:pretty}
+
+/* ===== 表示灯（共通の考え方）: 消灯は曇ったレンズ、点灯は色とにじみ ===== */
+.rh-seg[data-choice=ok],.rh-choice[data-choice=ok],.rh-c-col[data-choice=ok]{--b-c:var(--b-ok);--b-g:var(--b-ok-g)}
+.rh-seg[data-choice=fix],.rh-choice[data-choice=fix],.rh-c-col[data-choice=fix]{--b-c:var(--b-fix);--b-g:var(--b-fix-g)}
+.rh-seg[data-choice=hold],.rh-choice[data-choice=hold],.rh-c-col[data-choice=hold]{--b-c:var(--b-hold);--b-g:var(--b-hold-g)}
+.rh-seg[data-choice=reject],.rh-choice[data-choice=reject],.rh-c-col[data-choice=reject]{--b-c:var(--b-reject);--b-g:var(--b-reject-g)}
+
+/* ===== ページの題 ===== */
+.rh-head{padding:40px var(--rh-gutter) 20px}
+.rh-head h1{margin:0 0 8px;font-weight:300;line-height:1.25;letter-spacing:.01em}
+.rh-head p{max-width:52em;font-size:13.5px;line-height:1.75;color:var(--b-ink-2)}
+
+/* ===== 操作の帯と、表示灯の列 ===== */
+[data-review-bar],.rh-bar-fixed{background:var(--b-bar-bg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:0;box-shadow:0 1px 0 rgba(var(--b-sh),calc(.14 * var(--b-sh-k))),0 2px 0 rgba(var(--b-hl),calc(.5 * var(--b-hl-k)))}
+[data-review-bar]{grid-template-columns:auto minmax(0,1fr);gap:4px 28px;padding:14px var(--rh-gutter) 10px}
+[data-review-bar]>*{max-width:none;margin:0}
+[data-review-bar]>.rh-bar{display:contents}
+[data-review-bar]>.rh-bar>.rh-bar-progress{grid-column:1/-1;grid-row:1}
+[data-review-bar]>.rh-toc{grid-column:1;grid-row:2;align-self:center}
+[data-review-bar]>.rh-bar>.rh-bar-tools{grid-column:2;grid-row:2}
+[data-review-bar]>.rh-bar>:is(.rh-local-note,.rh-warn,.rh-manual,.rh-unrouted){grid-column:1/-1}
+.rh-toc{gap:4px 20px;font-size:var(--rh-fs-sm)}
+.rh-toc a{color:var(--b-ink-2)}
+.rh-toc a:hover{color:var(--b-ink)}
+
+.rh-bar-progress{gap:28px;align-items:flex-start}
+.rh-progress{gap:var(--rh-seg-gap);align-items:stretch}
+.rh-seg{display:grid;grid-template-columns:minmax(0,max-content) auto;grid-template-rows:auto auto;align-content:start;gap:7px 8px;height:auto;min-height:var(--rh-seg-hit);padding:9px 0 2px;text-align:left}
+.rh-seg[data-section-start]:not(:first-child){margin-left:21px}
+.rh-seg[data-section-start]:not(:first-child)::before{ /* 節の区切りの溝 */
+  content:"";position:absolute;left:-14px;top:5px;width:1px;height:18px;background:rgba(var(--b-sh),calc(.22 * var(--b-sh-k)));box-shadow:1px 0 0 rgba(var(--b-hl),calc(.7 * var(--b-hl-k)))}
+.rh-seg-fill{position:relative;grid-column:1/-1;height:var(--rh-seg-h);border-radius:3px;
+  background:linear-gradient(var(--b-bar-off),var(--b-bar-off-2));
+  box-shadow:inset 0 1px 2px rgba(20,24,26,calc(.4 * var(--b-sh-k))),0 1px 0 rgba(var(--b-hl),calc(.75 * var(--b-hl-k)));transition:none}
+.rh-seg-fill::after{content:"";position:absolute;inset:0;border-radius:inherit;opacity:0;
+  background:linear-gradient(rgba(255,255,255,.5),rgba(255,255,255,0) 60%),var(--b-c,transparent);
+  box-shadow:0 0 8px 1px rgba(var(--b-g,0,0,0),.55),0 0 18px 2px rgba(var(--b-g,0,0,0),.22);
+  transition:opacity 90ms ease-in}
+.rh-seg[data-choice] .rh-seg-fill{background:linear-gradient(var(--b-bar-off),var(--b-bar-off-2))}
+.rh-seg[data-choice] .rh-seg-fill::after{opacity:1;transition:opacity var(--rh-dur) var(--rh-ease)}
+.rh-seg:hover .rh-seg-fill{transform:none}
+/* いま見ている案: 灯の上に小さな三角の刻み */
+.rh-seg[aria-current] .rh-seg-fill{box-shadow:inset 0 1px 2px rgba(20,24,26,calc(.4 * var(--b-sh-k))),0 1px 0 rgba(var(--b-hl),calc(.75 * var(--b-hl-k)))}
+.rh-seg[aria-current] .rh-seg-fill::before{content:"";position:absolute;left:50%;bottom:calc(100% + 3px);transform:translateX(-50%);border:5px solid transparent;border-top:6px solid var(--b-ink);border-bottom:0}
+.rh-seg-label{display:block;position:static;grid-column:1;grid-row:2;min-width:0;padding:0;border-radius:0;background:none;color:var(--b-ink-2);font-size:var(--rh-fs-xs);font-weight:500;line-height:1.35;transform:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rh-seg:first-child .rh-seg-label,.rh-seg:last-child .rh-seg-label{left:auto;right:auto;transform:none}
+.rh-seg[aria-current] .rh-seg-label,.rh-seg:hover .rh-seg-label{color:var(--b-ink)}
+/* 判断の名前も添える（色だけに頼らない） */
+.rh-seg[data-choice]::after,.rh-seg[data-commented]:not([data-choice])::after{position:static;grid-column:2;grid-row:2;width:auto;height:auto;margin:0;border-radius:0;background:none;color:var(--b-ink-3);font-size:var(--rh-fs-xs);font-weight:500;line-height:1.35;white-space:nowrap}
+.rh-seg[data-choice=ok]::after{content:"OK"}
+.rh-seg[data-choice=fix]::after{content:"直す"}
+.rh-seg[data-choice=hold]::after{content:"保留"}
+.rh-seg[data-choice=reject]::after{content:"却下"}
+.rh-seg[data-commented]:not([data-choice])::after{content:"";align-self:center;width:5px;height:5px;border-radius:50%;background:var(--b-ink-3)}
+
+.rh-count{padding-top:6px;font-size:13px;font-weight:500}
+.rh-save,.rh-v-save{padding-top:8px;color:var(--b-ink-2);font-weight:500}
+.rh-save::before,.rh-v-save::before{width:7px;height:7px;opacity:1;background:var(--b-lens);box-shadow:inset 0 1px 1px rgba(0,0,0,.3)}
+.rh-save[data-state=saved]::before,.rh-v-save[data-state=saved]::before{background:var(--b-ok);box-shadow:0 0 6px 1px rgba(var(--b-ok-g),.6)}
+.rh-save[data-state=local]::before,.rh-v-save[data-state=local]::before{background:var(--b-fix);box-shadow:0 0 6px 1px rgba(var(--b-fix-g),.6)}
+.rh-save[data-state=error]::before,.rh-v-save[data-state=error]::before{background:var(--b-reject);box-shadow:0 0 6px 1px rgba(var(--b-reject-g),.6)}
+
+/* 帯の道具: 平らな操作は溝で縁取る */
+.rh-bar-tools{justify-content:flex-end;gap:8px}
+.rh-btn{height:34px;padding:0 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);color:var(--b-ink);box-shadow:var(--b-groove);font-weight:500}
+.rh-btn:hover{border:0;background:var(--b-cap)}
+.rh-copy[data-primary],.rh-compare-open,.rh-pin-editor-ok,.rh-v-done-back{background:var(--b-ink);color:var(--b-deck);box-shadow:none}
+.rh-copy[data-primary]:hover,.rh-compare-open:hover,.rh-pin-editor-ok:hover,.rh-v-done-back:hover{background:var(--b-ink);color:var(--b-deck);opacity:.88}
+.rh-copy[data-primary]{order:0;height:34px;font-size:var(--rh-fs-sm)}
+.rh-only-label{height:34px;padding:0 4px;border:0;background:none;gap:9px;color:var(--b-ink-2);font-size:var(--rh-fs-sm);font-weight:500}
+.rh-only-label:has(:checked){color:var(--b-ink)}
+/* 小さなトグルスイッチ: 沈んだ溝の中をつまみが動く */
+.rh-only-cb{position:relative;flex:none;width:30px;height:16px;margin:0;border-radius:8px;background:var(--b-well);box-shadow:var(--b-sunk);-webkit-appearance:none;appearance:none;cursor:pointer}
+.rh-only-cb::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--b-cap);box-shadow:0 1px 0 var(--b-key-side),0 1px 3px rgba(var(--b-sh),calc(.25 * var(--b-sh-k)));transition:transform var(--rh-dur) var(--rh-ease)}
+.rh-only-cb:checked::after{transform:translateX(14px)}
+.rh-only-cb:checked{background:color-mix(in srgb,var(--b-ok) 35%,var(--b-well))}
+/* 選択スイッチ（列の数・画面の明るさ）: 沈んだ溝の中で、選んだ 1 つだけが浮く */
+.rh-cols,.rh-theme{flex:none;gap:2px;padding:3px;border:0;border-radius:9px;background:var(--b-well);box-shadow:var(--b-sunk)}
+.rh-cols button,.rh-theme button{min-height:28px;padding:0 10px;border-radius:6px;color:var(--b-ink-2);font-size:12px;font-weight:500;white-space:nowrap}
+.rh-cols button:hover,.rh-theme button:hover{color:var(--b-ink)}
+.rh-cols button[aria-pressed=true],.rh-theme button[aria-pressed=true]{background:var(--b-cap);color:var(--b-ink);box-shadow:inset 0 1px 0 var(--b-key-edge),0 1px 0 var(--b-key-side),0 2px 3px rgba(var(--b-sh),calc(.18 * var(--b-sh-k)))}
+.rh-nav{gap:4px}
+.rh-nav .rh-btn{width:34px;padding:0}
+.rh-hint{display:none}
+:is(.rh-local-note,.rh-unrouted){margin-top:6px;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);font-size:var(--rh-fs-xs)}
+.rh-local-note[data-alert]{box-shadow:var(--b-groove),inset 4px 0 0 var(--b-reject);color:var(--b-ink);font-size:var(--rh-fs-sm);font-weight:700}
+.rh-unrouted{color:var(--b-ink);font-size:var(--rh-fs-sm)}
+.rh-unrouted-sub,.rh-unrouted-why{color:var(--b-ink-2)}
+.rh-unrouted-row+.rh-unrouted-row{border-top-color:color-mix(in srgb,var(--b-ink) 10%,transparent)}
+.rh-unrouted[data-alert] .rh-unrouted-block:first-child .rh-unrouted-head b::before{background:var(--b-reject)}
+.rh-unrouted-copy{border-color:color-mix(in srgb,var(--b-ink) 25%,transparent);color:var(--b-ink)}
+.rh-push{padding-top:8px;color:var(--b-ink-2);font-weight:500}
+.rh-push-now{height:30px;padding:0 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);color:var(--b-ink);font-size:var(--rh-fs-sm);font-weight:500}
+
+/* ===== 節 ===== */
+.rh-section{margin:36px auto 64px}
+.rh-section>h2{font-weight:400;letter-spacing:.02em;line-height:1.3}
+.rh-section>p{margin:4px 0 22px;color:var(--b-ink-2);font-size:13.5px}
+.rh-grid{gap:24px}
+body.rh-two .rh-grid{gap:24px}
+
+/* ===== カード: 天板の面に表示窓を沈める。影ではなく縁の刻みで区切る ===== */
+.rh-card,.rh-card[data-review-latest],.rh-card[data-review-choice]{padding:20px;gap:14px;border:0;border-radius:var(--rh-radius-lg);background:var(--b-deck);
+  box-shadow:inset 0 1px 0 rgba(var(--b-hl),calc(.85 * var(--b-hl-k))),0 0 0 1px rgba(var(--b-sh),calc(.11 * var(--b-sh-k))),0 1px 0 1px rgba(var(--b-sh),calc(.05 * var(--b-sh-k)))}
+.rh-card h3{gap:4px 10px;font-weight:500;font-size:var(--rh-fs-lg);line-height:1.4}
+.rh-card>p{font-size:13.5px;color:var(--b-ink-2);line-height:1.65}
+.rh-screen,.rh-v-screen{padding:0;border:0;border-radius:0;color:var(--b-ink-2);font-size:var(--rh-fs-xs);font-weight:500;letter-spacing:.04em}
+.rh-badge,.rh-v-badges{padding:0 7px;border-radius:4px;background:none;color:var(--b-ink);font-size:var(--rh-fs-xs);font-weight:500;line-height:1.7;box-shadow:inset 0 0 0 1px rgba(var(--b-sh),calc(.35 * var(--b-sh-k)))}
+:root[data-theme=dark] :is(.rh-badge,.rh-v-badges){box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) :is(.rh-badge,.rh-v-badges){box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}}
+
+.rh-shots{gap:12px}
+.rh-shots figure{display:flex;flex-direction:column-reverse;gap:6px}
+.rh-shots figcaption{margin:0;color:var(--b-ink-2);font-weight:500;letter-spacing:.04em;line-height:1.4}
+/* 表示窓: 暗い窓の中に写真を置く */
+.rh-frame{padding:var(--rh-frame-pad);border-radius:var(--rh-radius-sm);background:var(--b-window);box-shadow:var(--b-window-in);transition:none}
+.rh-shots img{border-radius:2px}
+.rh-shot:hover .rh-frame{box-shadow:var(--b-window-in),0 0 0 2px var(--b-ink)}
+.rh-shots .rh-phone .rh-frame{max-width:180px}
+:root{--rh-frame-pad:8px}
+.rh-flash{box-shadow:0 0 0 3px var(--b-ink)!important}
+/* カードの写真のピンの点: 左下がとがった形。とがった角が押した位置 */
+.rh-dot{margin:calc(var(--rh-dot-size) * -1) 0 0 0;border-radius:50% 50% 50% 1px;font-size:0;background:var(--rh-pin-bg);box-shadow:0 0 0 2px var(--rh-pin-ring),0 1px 3px rgba(0,0,0,.35)}
+
+.rh-links{gap:8px}
+.rh-links a{height:30px;padding:0 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);color:var(--b-ink);font-size:var(--rh-fs-sm);font-weight:500}
+.rh-links a:hover{background:var(--b-cap)}
+
+/* ===== 判断のキー: 唯一厚みを持つ部品。押すと沈み、キーの灯が点く ===== */
+.rh-review{grid-template-columns:auto minmax(0,1fr) auto;gap:12px 14px;align-items:center;padding-top:14px;border-top:0;box-shadow:inset 0 1px 0 rgba(var(--b-sh),calc(.12 * var(--b-sh-k))),inset 0 2px 0 rgba(var(--b-hl),calc(.6 * var(--b-hl-k)))}
+body.rh-two .rh-review{grid-template-columns:minmax(0,1fr) auto}
+.rh-choices{gap:8px;padding-bottom:var(--b-key-depth)}
+.rh-choice{position:relative;gap:7px;height:var(--rh-choice-h);padding:0 22px 0 11px;border:0;border-radius:var(--rh-radius-md);background:var(--b-cap);color:var(--b-ink);font-family:var(--rh-font);font-size:13px;font-weight:500;
+  box-shadow:inset 0 1px 0 var(--b-key-edge),inset 0 -1px 0 rgba(var(--b-sh),calc(.06 * var(--b-sh-k))),0 var(--b-key-depth) 0 var(--b-key-side),0 calc(var(--b-key-depth) + 1px) 0 var(--b-key-side-2),0 calc(var(--b-key-depth) + 3px) 8px rgba(30,35,38,calc(.22 * var(--b-sh-k)));
+  transform:translateY(0);transition:transform 120ms cubic-bezier(.2,.8,.3,1.2),box-shadow 120ms,background-color 120ms}
+.rh-choice:hover{border:0;background:var(--b-key-hover)}
+.rh-choice:active,.rh-choice[aria-checked=true],.rh-choice[data-choice][aria-checked=true]{transform:translateY(3px);color:var(--b-ink);
+  background:radial-gradient(circle at calc(100% - 13px) 50%,color-mix(in srgb,var(--b-c,transparent) var(--b-spill),transparent),transparent 70%),var(--b-key-down);
+  box-shadow:inset 0 1px 2px rgba(var(--b-sh),calc(.18 * var(--b-sh-k))),0 1px 0 var(--b-key-side),0 2px 0 var(--b-key-side-2),0 2px 3px rgba(30,35,38,calc(.18 * var(--b-sh-k)));transition-duration:var(--rh-dur-fast)}
+/* キーの灯 */
+.rh-choice::before,.rh-choice::after{content:"";position:absolute;top:50%;right:9px;width:8px;height:8px;margin-top:-4px;border-radius:50%}
+.rh-choice::before{background:radial-gradient(circle at 38% 32%,var(--b-lens-hi) 0 18%,var(--b-lens) 70%);box-shadow:inset 0 1px 2px rgba(20,24,26,.45),0 1px 0 rgba(var(--b-hl),calc(.75 * var(--b-hl-k)))}
+.rh-choice::after{opacity:0;background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-c) 58%);box-shadow:0 0 0 1px rgba(255,255,255,.35),0 0 7px 2px rgba(var(--b-g),.7),0 0 20px 4px rgba(var(--b-g),.3);transition:opacity 90ms ease-in}
+.rh-choice[aria-checked=true]::after{opacity:1;transition:opacity var(--rh-dur) var(--rh-ease)}
+.rh-key,.rh-choice[aria-checked=true] .rh-key{min-width:0;height:auto;padding:0;background:none;color:var(--b-ink-2);font-family:var(--rh-font-num);font-size:14px;font-weight:500}
+.rh-current .rh-review .rh-key{background:none;color:var(--b-ink);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.rh-choice-label{white-space:nowrap}
+
+.rh-note{min-height:40px;padding:9px 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-field);color:var(--b-ink);box-shadow:var(--b-sunk);font-size:13.5px;line-height:1.6;resize:none;field-sizing:content;max-height:160px}
+.rh-note::placeholder{color:var(--b-ink-3)}
+.rh-note:focus{outline:2px solid var(--b-ink);outline-offset:1px}
+.rh-compare-toggle{height:34px;padding:0 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);color:var(--b-ink-2);font-weight:500}
+.rh-compare-toggle:hover{border:0;color:var(--b-ink)}
+.rh-compare-mark{width:13px;height:13px;border-radius:3px;border:0;background:var(--b-well);box-shadow:var(--b-sunk)}
+.rh-compare-toggle[aria-pressed=true]{color:var(--b-ink);box-shadow:var(--b-groove)}
+.rh-compare-toggle[aria-pressed=true] .rh-compare-mark{background:var(--b-ink);border:0}
+.rh-compare-toggle[aria-pressed=true] .rh-compare-mark::after{left:4.5px;top:1.5px;border-color:var(--b-deck)}
+
+details[data-review-past]{margin-block:32px 0}
+details[data-review-past]>summary{color:var(--b-ink-2);font-weight:500}
+details[data-review-past] .rh-grid{margin-top:16px}
+
+/* ===== 見る画面: 本体の上に、写真の表示窓・写真の一覧・横の操作の欄 ===== */
+.rh-viewer,.rh-compare{background:var(--b-resin)}
+.rh-v-top,.rh-c-top{gap:24px;padding:12px 24px 8px;border-bottom:0;box-shadow:0 1px 0 rgba(var(--b-sh),calc(.14 * var(--b-sh-k))),0 2px 0 rgba(var(--b-hl),calc(.5 * var(--b-hl-k)))}
+.rh-v-status{gap:16px;padding-top:4px;color:var(--b-ink-2);font-weight:500}
+.rh-v-count{font-size:13px;font-weight:500}
+.rh-v-save{padding-top:0}
+.rh-v-close,.rh-c-close{height:34px;padding:0 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);color:var(--b-ink);box-shadow:var(--b-groove);font-weight:500}
+.rh-v-close:hover,.rh-c-close:hover{background:var(--b-cap)}
+.rh-v-top .rh-progress{padding-top:2px}
+.rh-v-top .rh-seg-label{max-width:9em}
+
+.rh-v-main{padding:0 24px 16px}
+.rh-v-tools{min-height:44px;padding:6px 0;gap:16px}
+.rh-v-cap{font-weight:500}
+.rh-v-pos,.rh-v-hint-pin{color:var(--b-ink-2);font-size:var(--rh-fs-xs);font-weight:500}
+.rh-v-zoom{height:30px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);color:var(--b-ink);font-weight:500}
+.rh-v-zoom[aria-pressed=true]{background:var(--b-ink);color:var(--b-deck);box-shadow:none}
+.rh-v-external,.rh-v-live-open{color:var(--b-ink-2)}
+/* 表示窓 */
+.rh-v-stage{border-radius:var(--rh-radius-sm);background:var(--b-window);box-shadow:var(--b-window-in)}
+.rh-v-canvas{padding:calc(var(--rh-stage-pad) + 20px) calc(var(--rh-stage-pad) + 20px) var(--rh-stage-pad) var(--rh-stage-pad)}
+.rh-v-frame{border-radius:2px;box-shadow:var(--b-photo)}
+.rh-v-img{border-radius:2px}
+.rh-viewer[data-confirm=ok] .rh-v-frame{box-shadow:0 0 0 3px var(--b-ok),0 0 28px 4px rgba(var(--b-ok-g),.45),var(--b-photo)}
+.rh-viewer[data-confirm=reject] .rh-v-frame{box-shadow:0 0 0 3px var(--b-reject),0 0 28px 4px rgba(var(--b-reject-g),.4),var(--b-photo)}
+.rh-v-prev,.rh-v-next{width:40px;height:56px;border-radius:var(--rh-radius-md);background:rgba(255,255,255,.06);color:var(--b-window-ink)}
+.rh-v-prev:hover,.rh-v-next:hover{background:rgba(255,255,255,.14)}
+.rh-v-empty,.rh-v-live-note{color:#A7B0B2}
+.rh-v-live-open{color:#C9D0CE}
+.rh-v-iframe{border-radius:2px;box-shadow:var(--b-photo)}
+/* 案が替わったとき: 窓の上端に、刻印の札 */
+.rh-v-cut{top:16px;padding:9px 22px 10px;border-radius:var(--rh-radius-md);background:var(--b-deck);color:var(--b-ink);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:var(--b-groove),0 8px 24px rgba(0,0,0,.35)}
+.rh-v-cut-label{color:var(--b-ink-2);font-weight:500}
+.rh-v-cut-name{font-weight:300;font-size:22px}
+.rh-v-done{background:color-mix(in srgb,var(--b-resin) 90%,transparent);color:var(--b-ink);border-radius:var(--rh-radius-sm)}
+.rh-v-done-title{font-weight:300}
+
+/* その案の写真の一覧: 小さな表示窓。選んでいる写真の名前の上に黒鉛色の線 */
+.rh-v-strip{gap:12px;padding:14px 0 0;scrollbar-width:none}
+.rh-v-thumb{gap:6px;padding:0;border:0;border-radius:0;align-items:flex-start;color:var(--b-ink-2);font-weight:500}
+.rh-v-thumb[aria-current]{border:0;color:var(--b-ink)}
+.rh-v-thumb-img{padding:5px;border-radius:5px;background:var(--b-window);box-shadow:var(--b-window-in)}
+.rh-v-thumb-img img{height:calc(var(--rh-thumb-h) - 10px);border-radius:2px}
+.rh-v-thumb-live{color:var(--b-window-ink)}
+.rh-v-thumb-cap{position:relative;padding-top:6px;letter-spacing:.02em}
+.rh-v-thumb-cap::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:1px;background:transparent}
+.rh-v-thumb[aria-current] .rh-v-thumb-cap::before{background:var(--b-ink)}
+.rh-v-thumb:focus-visible{outline-offset:3px}
+.rh-v-thumb-pins{top:-5px;right:-5px;background:var(--rh-pin-bg);color:#fff;font-family:var(--rh-font-num);font-weight:600;box-shadow:0 0 0 1.5px #fff}
+
+/* 横の欄: 一段高い天板 */
+.rh-v-side{gap:20px;padding:24px 26px 22px;background:var(--b-deck);box-shadow:inset 1px 0 0 rgba(var(--b-sh),calc(.13 * var(--b-sh-k))),inset 2px 0 0 rgba(var(--b-hl),calc(.6 * var(--b-hl-k)));scrollbar-width:thin}
+.rh-v-head{gap:4px}
+.rh-v-context{margin:0 0 6px;gap:1px}
+.rh-v-section{color:var(--b-ink);font-size:var(--rh-fs-sm);font-weight:500}
+.rh-v-section-desc{color:var(--b-ink-2);font-size:var(--rh-fs-xs);font-weight:500}
+.rh-v-meta{gap:10px;color:var(--b-ink-2)}
+.rh-v-order{font-weight:500}
+.rh-v-title{margin:2px 0 0;font-weight:300;font-size:28px;line-height:1.28;letter-spacing:.01em}
+.rh-viewer[data-cut] .rh-v-title{animation:b-roll-in 260ms cubic-bezier(.2,.8,.3,1)}
+@keyframes b-roll-in{from{opacity:0;transform:translateY(40%)}}
+.rh-v-desc{margin-top:6px;color:var(--b-ink-2);font-size:13.5px;line-height:1.7}
+/* キーの台: 沈んだ面に 4 つのキー。大きなキーは数字を上、名前を下に刻む */
+.rh-v-side>.rh-choices{padding:12px 12px calc(12px + var(--b-key-depth));border-radius:12px;background:var(--b-well);box-shadow:var(--b-sunk)}
+.rh-v-side .rh-choices{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.rh-v-side .rh-choice{flex-direction:column;align-items:flex-start;justify-content:space-between;gap:0;height:74px;padding:9px 10px 8px}
+.rh-v-side .rh-choices .rh-key{font-size:20px;line-height:1}
+.rh-v-compare .rh-key{font-size:12px}
+.rh-v-side .rh-choice-label{font-size:13px;line-height:1.2}
+.rh-v-side .rh-choice::before,.rh-v-side .rh-choice::after{top:10px;right:9px;width:10px;height:10px;margin-top:0}
+.rh-v-note{min-height:84px;max-height:200px}
+.rh-v-note-hint{margin:-12px 0 0;color:var(--b-ink-3);font-weight:500}
+.rh-v-pinsec{padding-top:16px;box-shadow:inset 0 1px 0 rgba(var(--b-sh),calc(.12 * var(--b-sh-k))),inset 0 2px 0 rgba(var(--b-hl),calc(.6 * var(--b-hl-k)))}
+.rh-v-pinsec-title{color:var(--b-ink-2);font-size:var(--rh-fs-xs);font-weight:500;letter-spacing:.04em}
+.rh-v-pin-empty{color:var(--b-ink-3);font-size:var(--rh-fs-sm)}
+.rh-v-pinlist{gap:2px}
+.rh-v-pinitem{gap:10px;margin:0 -8px;width:calc(100% + 16px);padding:7px 8px;background:none;font-size:13.5px;line-height:1.55}
+.rh-v-pinitem:hover{background:rgba(var(--b-sh),calc(.05 * var(--b-sh-k)))}
+:root[data-theme=dark] .rh-v-pinitem:hover{background:rgba(255,255,255,.05)}
+.rh-v-pinitem .rh-pin-n{margin-top:1px;background:var(--b-ink);color:var(--b-deck);font-family:var(--rh-font-num);font-size:11.5px;font-weight:600}
+.rh-v-pinitem-body{display:flex;flex-direction:column-reverse}
+.rh-v-pinitem-cap{color:var(--b-ink-2);font-weight:500}
+.rh-v-keys{padding-top:14px;border-top:0;box-shadow:inset 0 1px 0 rgba(var(--b-sh),calc(.12 * var(--b-sh-k))),inset 0 2px 0 rgba(var(--b-hl),calc(.6 * var(--b-hl-k)));color:var(--b-ink-2);font-weight:500}
+.rh-v-keys{grid-template-columns:repeat(2,max-content);gap:4px 22px}
+.rh-v-keys dt{min-width:3.4em;font-weight:500}
+.rh-v-keys dd{white-space:nowrap}
+
+/* ===== ピン: 左下がとがったしずく形。とがった角が押した位置で、丸い部分は対象を覆いにくい ===== */
+.rh-pin{margin:calc(var(--rh-pin-size) * -1) 0 0 0;border-radius:50% 50% 50% 2px;font-family:var(--rh-font-num);font-size:13px;font-weight:600;box-shadow:0 0 0 2px var(--rh-pin-ring),0 4px 12px rgba(0,0,0,.4);transform-origin:0 100%}
+.rh-pin[data-active]{box-shadow:0 0 0 2px var(--rh-pin-ring),0 0 0 6px rgba(255,255,255,.35),0 4px 12px rgba(0,0,0,.4)}
+.rh-pin-editor{padding:12px;border-radius:var(--rh-radius-lg);background:var(--b-deck);color:var(--b-ink);box-shadow:var(--b-groove),0 12px 32px rgba(0,0,0,.4)}
+.rh-pin-editor-head{color:var(--b-ink-2);font-weight:500}
+.rh-pin-editor-n{font-family:var(--rh-font-num)}
+.rh-pin-editor-text{border:0;border-radius:var(--rh-radius-md);background:var(--b-field);box-shadow:var(--b-sunk);resize:none}
+.rh-pin-editor-text:focus{outline:2px solid var(--b-ink);outline-offset:1px}
+.rh-pin-editor .rh-btn{height:30px}
+.rh-pin-editor .rh-pin-editor-del{color:var(--b-reject)}
+
+/* ===== 比べる画面: 列ごとに表示窓。列の判断はその列の上端の灯で示す ===== */
+.rh-c-title{font-weight:500;font-size:14px}
+.rh-c-switch .rh-btn{width:34px}
+.rh-c-where{font-size:var(--rh-fs-sm)}
+.rh-c-kind{font-weight:500}
+.rh-c-pos{color:var(--b-ink-2);font-family:var(--rh-font-num)}
+.rh-c-cols{gap:20px;padding:18px 24px 22px}
+.rh-c-col,.rh-c-col[data-choice]{position:relative;gap:10px;padding:16px;border-radius:var(--rh-radius-lg);background:var(--b-deck);
+  box-shadow:inset 0 1px 0 rgba(var(--b-hl),calc(.85 * var(--b-hl-k))),0 0 0 1px rgba(var(--b-sh),calc(.11 * var(--b-sh-k)))}
+.rh-c-col[data-choice]::before{content:"";position:absolute;left:16px;right:16px;top:-1px;height:3px;border-radius:0 0 2px 2px;background:var(--b-c);box-shadow:0 0 10px 1px rgba(var(--b-g),.5)}
+.rh-c-head{flex-wrap:wrap;gap:2px 10px}
+.rh-c-context{flex-basis:100%;margin:0;color:var(--b-ink-2);font-weight:500}
+.rh-c-head:has(.rh-c-context) .rh-c-screen{display:none}
+@media (min-width:761px){
+  .rh-c-cols{align-items:center}
+  .rh-c-col{grid-template-rows:auto auto auto auto}
+  .rh-c-shot{aspect-ratio:16/10;max-height:calc(100vh - 260px);width:calc(100% - 16px)}
+}
+.rh-c-screen{color:var(--b-ink-2);font-weight:500}
+.rh-c-name{font-weight:400;font-size:19px}
+.rh-c-shot{margin:8px;padding:0;border-radius:2px;background:var(--b-window);box-shadow:0 0 0 8px var(--b-window),0 0 0 9px rgba(var(--b-sh),calc(.25 * var(--b-sh-k))),0 1px 0 9px rgba(var(--b-hl),calc(.6 * var(--b-hl-k)))}
+.rh-c-frame{border-radius:2px;box-shadow:var(--b-photo)}
+.rh-c-frame img{border-radius:2px}
+.rh-c-missing{border:0;background:var(--b-window);color:#A7B0B2}
+.rh-c-cap{color:var(--b-ink-2);font-weight:500;text-align:left}
+.rh-c-actions{gap:12px}
+.rh-c-remove{height:34px;font-weight:500}
+
+/* 知らせ */
+.rh-toast{border-radius:var(--rh-radius-md);font-weight:500}
+
+/* ===== 少し狭い画面 ===== */
+@media (max-width:1180px){
+  :root{--rh-gutter:32px;--rh-side-w:340px}
+  .rh-review{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"choices compare" "note note"}
+}
+@media (max-width:900px){
+  .rh-seg-label,.rh-seg::after{display:none!important}
+  .rh-seg{grid-template-rows:auto;padding:12px 0 6px}
+}
+
+/* ===== スマホ ===== */
+@media (max-width:760px){
+  :root{--rh-gutter:16px;--rh-fs-xl:24px;--rh-fs-title:20px;--rh-side-w:auto;--rh-thumb-h:44px;--rh-stage-pad:10px;--rh-seg-hit:28px;--rh-seg-gap:4px}
+  .rh-head{padding:24px var(--rh-gutter) 14px}
+  [data-review-bar]{grid-template-columns:minmax(0,1fr);gap:6px;padding:8px var(--rh-gutter) 8px}
+  [data-review-bar]>.rh-toc{display:none}
+  [data-review-bar]>.rh-bar>.rh-bar-tools{grid-column:1}
+  .rh-bar-progress{gap:0 14px;flex-wrap:nowrap;align-items:center}
+  .rh-bar-progress .rh-progress{flex:1 1 auto}
+  .rh-count,.rh-save,.rh-push{padding-top:0}
+  .rh-save{display:none}
+  /* 1 行目は進み具合と右上のボタンで埋まるので、通知の残り秒数は進み具合の下の行に出す */
+  .rh-bar-progress:has(.rh-push:not([hidden])){flex-wrap:wrap}
+  .rh-bar-progress:has(.rh-push:not([hidden])) .rh-progress{flex:1 1 0;min-width:0}
+  .rh-push{order:10;flex:1 0 100%;padding-top:6px}
+  .rh-seg[data-section-start]:not(:first-child){margin-left:13px}
+  .rh-seg[data-section-start]:not(:first-child)::before{left:-9px}
+  .rh-bar-tools{justify-content:flex-start;gap:8px;padding-bottom:4px}
+  .rh-bar-tools>.rh-copy:not([data-primary]),.rh-bar-tools>.rh-nav{display:none}
+  .rh-section{margin:24px auto 48px}
+  .rh-card,.rh-card[data-review-latest],.rh-card[data-review-choice]{padding:14px}
+  .rh-shots .rh-phone .rh-frame{max-width:120px}
+  .rh-review,body.rh-two .rh-review{grid-template-columns:minmax(0,1fr);grid-template-areas:"choices" "note" "compare"}
+  .rh-choice{padding:0 20px 0 8px}
+
+  .rh-v-top{gap:4px 12px;padding:8px var(--rh-gutter) 6px}
+  .rh-v-top .rh-progress{order:3}
+  .rh-v-top .rh-seg[aria-current] .rh-seg-fill::before{bottom:auto;top:calc(100% + 3px);border-top:0;border-bottom:6px solid var(--b-ink)}
+  .rh-v-save{display:none}
+  .rh-v-body{grid-template-columns:minmax(0,1fr)}
+  .rh-v-main{padding:0 var(--rh-gutter) 6px}
+  .rh-v-tools{min-height:0;padding:4px 0;gap:12px}
+  .rh-v-strip{gap:10px;padding:8px 0 0}
+  .rh-v-side{gap:10px;padding:12px var(--rh-gutter) calc(12px + env(safe-area-inset-bottom));border-top:0;border-radius:0;box-shadow:inset 0 1px 0 rgba(var(--b-sh),calc(.13 * var(--b-sh-k))),inset 0 2px 0 rgba(var(--b-hl),calc(.6 * var(--b-hl-k)))}
+  .rh-v-context{display:none}
+  .rh-v-side[data-expanded] .rh-v-context{display:flex}
+  .rh-v-title{margin:0;font-weight:500;font-size:16px}
+  .rh-v-more{height:30px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);font-weight:500}
+  .rh-v-more[aria-expanded=true]{background:var(--b-ink);color:var(--b-deck);box-shadow:none}
+  .rh-v-side>.rh-choices{padding:8px 8px calc(8px + var(--b-key-depth))}
+  .rh-v-side .rh-choices{gap:6px}
+  .rh-v-side .rh-choice{height:50px;padding:7px 8px 6px;justify-content:flex-end}
+  .rh-v-side .rh-choice::before,.rh-v-side .rh-choice::after{top:8px;right:8px;width:9px;height:9px}
+  .rh-v-note,.rh-v-side[data-expanded] .rh-v-note{height:auto;min-height:44px;max-height:96px}
+
+  .rh-c-top{padding:8px var(--rh-gutter)}
+  .rh-c-cols{gap:10px;padding:10px var(--rh-gutter) 16px}
+  .rh-c-col,.rh-c-col[data-choice]{padding:10px}
+  .rh-c-shot{margin:6px;box-shadow:0 0 0 6px var(--b-window)}
+  .rh-c-name{font-size:16px}
+}
+
+/* 動きを減らす設定では、足した動きも止める */
+@media (prefers-reduced-motion:reduce){
+  .rh-choice,.rh-choice::after,.rh-seg-fill::after,.rh-only-cb::after{transition:none!important}
+  .rh-viewer[data-cut] .rh-v-title{animation:none!important}
+}
+
+/* 表示の設定。天板の上に開く小さな操作盤 */
+.rh-settings-btn{width:34px}
+.rh-settings-panel{gap:8px;padding:12px 14px 14px;border-radius:12px;background:var(--b-deck);color:var(--b-ink);box-shadow:var(--b-groove),0 14px 32px rgba(var(--b-sh),calc(.28 * var(--b-sh-k)))}
+.rh-settings-label{color:var(--b-ink-2);font-size:11px;font-weight:500}
+
+/* 書体は端末の標準のゴシック。細い字は読みにくいので、題は太さを上げる */
+.rh-v-title{font-weight:700;font-size:24px}
+.rh-v-cut-name{font-weight:600}
+.rh-v-done-title{font-weight:600}
+.rh-count,.rh-key,.rh-c-pos,.rh-pin{font-variant-numeric:tabular-nums}
+
+/* 節（どの画面の案か）の見出し。一覧では節の区切りとしてはっきり見せる */
+.rh-section{padding-top:8px}
+.rh-section>h2{margin-top:8px;padding-top:22px;border-top:2px solid rgba(var(--b-sh),calc(.18 * var(--b-sh-k)));font-size:26px;font-weight:700;letter-spacing:.01em;color:var(--b-ink)}
+.rh-section:first-of-type>h2{border-top:0;padding-top:4px}
+.rh-section>p{font-size:14px;color:var(--b-ink-2)}
+/* 見る画面: 題の上に、刻印した銘板のように置く */
+.rh-v-context{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--b-well);box-shadow:var(--b-sunk);display:flex;flex-direction:column;gap:2px}
+.rh-v-section{font-size:15px;font-weight:700;color:var(--b-ink)}
+.rh-v-section-desc{font-size:12.5px;line-height:1.5;color:var(--b-ink-2)}
+.rh-c-context{font-size:12.5px;font-weight:700;color:var(--b-ink-2)}
+
+/* 右上の設定ボタンと、上に貼り付いた帯の右端が重ならないように空ける */
+[data-review-bar]{padding-right:calc(var(--rh-gutter) + 96px)}
+.rh-settings-btn{width:38px;height:38px}
+@media (max-width:760px){
+  .rh-section>h2{font-size:21px;padding-top:16px}
+  .rh-v-context{display:flex;padding:6px 10px;margin-bottom:6px}
+  .rh-v-section-desc{display:none}
+  .rh-v-side[data-expanded] .rh-v-section-desc{display:block}
+}
+
+/* 案の題は節の見出しの次に強く */
+.rh-card h3,.rh-c-name{font-weight:700}
+/* 未選択だけ表示で先頭の節が隠れたとき、次の節の上の区切り線を出さない */
+.rh-section.rh-empty+.rh-section>h2{border-top:0;padding-top:4px}
+/* 見る画面: 節の銘板を欄の幅いっぱいに。銘板があるときは小さな画面の札は重複なので出さない */
+.rh-v-context{align-self:stretch;width:100%;box-sizing:border-box}
+.rh-v-head:has(.rh-v-context:not([hidden])) .rh-v-screen{display:none}
+
+/* 進み具合: 節ごとの表示灯の列。上に節の名前と選んだ数 */
+.rh-progress{gap:24px}
+.rh-pgroup{gap:0}
+.rh-pgroup-label{font-size:11.5px;color:var(--b-ink-3);padding-bottom:1px}
+.rh-pgroup-name{font-weight:700;color:var(--b-ink-2)}
+.rh-pgroup[data-current] .rh-pgroup-name{color:var(--b-ink)}
+.rh-pgroup[data-done] .rh-pgroup-count{color:var(--b-ok)}
+.rh-pgroup-segs{gap:var(--rh-seg-gap)}
+.rh-progress[data-dense] .rh-seg{padding-bottom:4px}
+/* いま見ている節を、帯の左に浮かせる（目次の代わり） */
+[data-review-bar]>.rh-bar>.rh-now{grid-column:1;grid-row:2;align-self:center}
+[data-review-bar]:has(.rh-now:not([hidden]))>.rh-toc{display:none}
+.rh-now-title{font-size:16px;font-weight:700;color:var(--b-ink)}
+.rh-now-desc{font-size:12.5px;color:var(--b-ink-2)}
+
+/* 番号。刻印した札のように */
+.rh-sec-no{background:var(--b-ink);color:var(--b-deck);border-radius:5px}
+.rh-no{border-color:var(--b-ink-2);color:var(--b-ink);border-radius:5px;background:var(--b-cap)}
+.rh-pgroup-no{background:var(--b-ink-2);color:var(--b-deck)}
+.rh-pgroup[data-current] .rh-pgroup-no{background:var(--b-ink)}
+.rh-now-no{background:var(--b-ink);color:var(--b-deck)}
+.rh-now-item{border-left-color:rgba(var(--b-sh),calc(.2 * var(--b-sh-k)))}
+.rh-keys-btn{width:38px;height:38px}
+/* キー操作の一覧 */
+.rh-keysheet-box{background:var(--b-deck);box-shadow:var(--b-groove),0 24px 60px rgba(0,0,0,.35)}
+.rh-keysheet-col h2{color:var(--b-ink-2)}
+.rh-keysheet-list dt{color:var(--b-ink)}
+.rh-keysheet-list dd{color:var(--b-ink-2)}
+
+/* 比べる画面で 3〜4 列のときは、判断のキーを見る画面と同じ縦の形にして潰れないようにする */
+.rh-c-cols[data-count="3"] .rh-choice,.rh-c-cols[data-count="4"] .rh-choice{flex-direction:column;align-items:flex-start;justify-content:space-between;gap:0;height:58px;padding:7px 9px 6px}
+.rh-c-col[data-current]{outline-color:var(--b-ink)}
+
+
+/* 帯の 2 段目: 左の「いまの節と案」は縮み、右の道具は 1 行のまま（長い節名で重ならないように） */
+@media (min-width:761px){
+  [data-review-bar]{grid-template-columns:minmax(0,1fr) auto}
+}
+[data-review-bar]>.rh-bar>.rh-bar-tools{flex-wrap:nowrap}
+.rh-now{min-width:0}
+/* スマホは 1 列。いまの節は進み具合のバーの番号で分かるので出さず、道具の列だけを横に流す */
+@media (max-width:760px){
+  [data-review-bar]>.rh-bar>.rh-now{display:none}
+}
+
+/* 帯の小さな文字は、樹脂の上でも AA の対比にする（補助の文字は --b-ink-2 まで） */
+.rh-pgroup-label,.rh-seg[data-choice]::after{color:var(--b-ink-2)}
+.rh-pgroup[data-done] .rh-pgroup-count{color:var(--b-ink)}
+
+/* ===== 質問箱 =====
+ * カードは 1 枚の操作盤。左に問いの銘板（札・題・聞きたい・答え）、右に沈んだキーの台（返事が無ければ → キー → 理由 → ひと言）。
+ * 色が付くのは灯だけ。「急ぎ」と「おすすめ」は、暗いレンズの奥で文字が光る表示器にする。
+ * 答えたカードは 1 行にたたみ、行の頭の灯が答えの色で点く。 */
+:root{--b-legend-amber:#FFB547;--b-legend-amber-g:255,181,71;--b-legend-red:#FF7A75;--b-legend-red-g:255,122,117}
+
+/* 判断の灯の色 */
+:is(.rh-seg,.rh-choice)[data-choice^="opt-"],:is(.rh-seg,.rh-choice)[data-choice=other],.rh-card[data-review-choice^="opt-"],.rh-card[data-review-choice=other]{--b-c:var(--b-hold);--b-g:var(--b-hold-g)}
+:is(.rh-seg,.rh-choice)[data-choice=go],.rh-card[data-review-choice=go]{--b-c:var(--b-ok);--b-g:var(--b-ok-g)}
+:is(.rh-seg,.rh-choice)[data-choice=wait],.rh-card[data-review-choice=wait]{--b-c:var(--b-fix);--b-g:var(--b-fix-g)}
+:is(.rh-seg,.rh-choice)[data-choice=ask],.rh-card[data-review-choice=ask]{--b-c:var(--b-fix);--b-g:var(--b-fix-g)}
+:is(.rh-seg,.rh-choice)[data-choice=seen],.rh-card[data-review-choice=seen]{--b-c:var(--b-ink-2);--b-g:var(--b-sh)}
+/* 骨組みの塗りは使わず、表示灯の点き方で示す */
+.rh-seg:is([data-choice^="opt-"],[data-choice=other],[data-choice=go],[data-choice=wait],[data-choice=seen],[data-choice=ask]) .rh-seg-fill{background:linear-gradient(var(--b-bar-off),var(--b-bar-off-2));opacity:1}
+.rh-seg[data-choice=ask] .rh-seg-fill::after{opacity:.55}
+
+/* 帯: まだ答えていない数。急ぎが残っている間は、頭に赤い灯が点く */
+.rh-count{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700}
+body:has(.rh-card[data-review-urgent]:not(.rh-answered)) .rh-count::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-reject) 58%);box-shadow:0 0 6px 1px rgba(var(--b-reject-g),.6)}
+
+/* ---- 表示器: 暗いレンズの奥で、文字だけが光る ---- */
+.rh-tag.rh-tag-urgent,.rh-choice-rec{border:0;border-radius:4px;background:var(--b-window);font-weight:700;letter-spacing:.06em;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.55),0 0 0 1px rgba(var(--b-sh),calc(.22 * var(--b-sh-k))),0 1px 0 1px rgba(var(--b-hl),calc(.6 * var(--b-hl-k)))}
+.rh-tag.rh-tag-urgent{padding:0 9px;color:var(--b-legend-red);text-shadow:0 0 6px rgba(var(--b-legend-red-g),.65)}
+.rh-choice-rec{gap:5px;padding:2px 10px 2px 8px;color:var(--b-legend-amber);font-size:12px;line-height:1.45;text-shadow:0 0 7px rgba(var(--b-legend-amber-g),.7)}
+.rh-choice-rec::before{font-size:11px}
+
+/* ---- カードの殻 ---- */
+.rh-card.rh-item:not([data-review-kind=look]){gap:0;padding:22px 26px 24px}
+/* 左の銘板の縦のリズム: 札 → 10 → 題 → 12 → 聞きたい／答え → 12 → 本文 → 16 → 写真 */
+.rh-item:not([data-review-kind=look])>*+*{margin-top:var(--rh-inbox-step)}
+.rh-item:not([data-review-kind=look])>.rh-tags+*{margin-top:10px}
+.rh-item:not([data-review-kind=look])>.rh-shots{margin-top:16px}
+.rh-item:not([data-review-kind=look])>.rh-review{margin-top:20px}
+.rh-item:not([data-review-kind=look])>p:not([class]){font-size:13.5px;line-height:1.7;color:var(--b-ink-2)}
+.rh-item:not([data-review-kind=look]) h3{display:block;font-size:18px;line-height:1.5;text-wrap:pretty}
+.rh-item:not([data-review-kind=look]) h3>.rh-no{vertical-align:.1em}
+.rh-tag{gap:5px;padding:0 8px;border:0;border-radius:4px;background:none;color:var(--b-ink-2);font-weight:500;letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(var(--b-sh),calc(.3 * var(--b-sh-k)))}
+:root[data-theme=dark] .rh-tag:not(.rh-tag-urgent){box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .rh-tag:not(.rh-tag-urgent){box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}}
+
+/* 広いときは 2 列: 左に問い、右にキーの台。読む順（問い → 選ぶ）が左から右へ流れる */
+@media (min-width:1001px){
+  .rh-card.rh-item:not([data-review-kind=look]):not(.rh-answered:not([data-open])){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-rows:repeat(9,auto) 1fr;column-gap:44px;row-gap:0;align-items:start}
+  .rh-card.rh-item:not([data-review-kind=look]):not(.rh-answered:not([data-open]))>*{grid-column:1}
+  .rh-card.rh-item:not([data-review-kind=look]):not(.rh-answered:not([data-open]))>.rh-review{grid-column:2;grid-row:1/-1;margin-top:0}
+  /* 左の列は狭いので、聞きたい は題の下に置く */
+  .rh-item:not([data-review-kind=look]) .rh-card-head{flex-direction:column;align-items:flex-start;gap:12px}
+  .rh-item:not([data-review-kind=look]) .rh-card-head>h3{flex:none;width:100%}
+  /* 写真は小さな表示窓で並べる。押すと大きく開く */
+  .rh-item:not([data-review-kind=look])>.rh-shots{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* ---- 題の横の「聞きたい」と、1 行の質問欄 ---- */
+.rh-ask-btn{gap:8px;height:32px;padding:0 11px 0 6px;border:0;border-radius:var(--rh-radius-md);background:var(--b-deck);box-shadow:var(--b-groove);color:var(--b-ink);font-size:13px;font-weight:500}
+.rh-ask-btn:hover{border:0;background:var(--b-cap)}
+.rh-ask-mark{width:20px;height:20px;background:var(--b-ink);color:var(--b-deck);font-family:var(--rh-font-num);font-size:12px;font-weight:700}
+.rh-ask-btn .rh-key{font-size:12px;color:var(--b-ink-2)}
+/* 質問中は ? の灯が琥珀に点く */
+.rh-card[data-review-choice=ask] .rh-ask-mark{background:radial-gradient(circle at 40% 34%,#fff 0 10%,var(--b-fix) 62%);color:#2A2205;box-shadow:0 0 0 1px rgba(255,255,255,.35),0 0 8px 2px rgba(var(--b-fix-g),.55)}
+.rh-ask-box{gap:8px}
+.rh-ask-input{height:40px;padding:0 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-field);color:var(--b-ink);box-shadow:var(--b-sunk);font-size:14px}
+.rh-ask-input::placeholder{color:var(--b-ink-2)}
+.rh-ask-input:focus{outline:2px solid var(--b-ink);outline-offset:1px}
+.rh-ask-send{height:40px;padding:0 18px;background:var(--b-ink);color:var(--b-deck);box-shadow:none}
+.rh-ask-send:hover{background:var(--b-ink);opacity:.88}
+
+/* ---- 答え: 頭に、答えの色で点いた灯（質問箱の型のカードだけ。見た目を選ぶカードは今までどおり） ---- */
+.rh-item:not([data-review-kind=look]) .rh-answer{font-size:13.5px;font-weight:600;line-height:1.6;color:var(--b-ink)}
+.rh-item:not([data-review-kind=look]) .rh-answer:not([data-ask=true])::before{content:"";display:inline-block;width:8px;height:8px;margin-right:9px;border-radius:50%;vertical-align:1px;
+  background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-c,var(--b-lens)) 58%);box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 6px 1px rgba(var(--b-g,0,0,0),.55)}
+/* 質問中: 樹脂の小さな板に、回る琥珀の灯と書いた質問 */
+.rh-answer[data-ask=true]{gap:4px 10px;padding:10px 14px 11px 12px;border-radius:var(--rh-radius-md);background:var(--b-cap);box-shadow:var(--b-groove);color:var(--b-ink)}
+.rh-answer-q{padding-left:0;color:var(--b-ink-2);font-size:13px}
+.rh-spin{width:14px;height:14px;border:2px solid rgba(var(--b-sh),calc(.2 * var(--b-sh-k)));border-top-color:var(--b-fix);border-right-color:var(--b-fix);box-shadow:0 0 7px rgba(var(--b-fix-g),.45)}
+/* Claude の答え: 同じ板に、刻印の見出し・質問・答え */
+.rh-reply{padding:11px 14px 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-cap);box-shadow:var(--b-groove);color:var(--b-ink);font-size:14px;line-height:1.7}
+.rh-reply::before{margin-bottom:3px;color:var(--b-ink-2);font-size:var(--rh-fs-xs);font-weight:700;letter-spacing:.04em}
+.rh-reply-q{margin-bottom:2px;color:var(--b-ink-2);font-size:13px}
+
+/* ---- 右の列: 返事が無ければ → キーの台 → 理由 → ひと言 ---- */
+.rh-review[data-kind]:not([data-kind=look]){display:flex;flex-direction:column;align-items:stretch;gap:0;padding-top:0;box-shadow:none}
+.rh-review .rh-default{margin:0 0 8px;font-size:12.5px;font-weight:500;line-height:1.5;color:var(--b-ink-2)}
+.rh-review .rh-default[data-kind=approve],.rh-card[data-review-urgent] .rh-review .rh-default{color:var(--b-ink);font-weight:700}
+/* キーの台: 沈んだ面にキーが並ぶ（見る画面のキーの台と同じ作り） */
+.rh-review:not([data-kind=look])>.rh-choices{position:relative;gap:8px;padding:10px 10px calc(10px + var(--b-key-depth));border-radius:12px;background:var(--b-well);box-shadow:var(--b-sunk)}
+.rh-review .rh-reason{margin:14px 0 0;font-size:13px;line-height:1.75;color:var(--b-ink-2)}
+.rh-review .rh-note-open{align-self:flex-start;margin-top:10px;padding:4px 0;color:var(--b-ink-2);font-size:13px;font-weight:500;text-decoration:none}
+.rh-review .rh-note-open:hover{color:var(--b-ink);text-decoration:underline;text-underline-offset:3px}
+.rh-review:not([data-kind=look])>.rh-note{margin-top:12px}
+.rh-review:not([data-kind=look])>.rh-note::placeholder{color:var(--b-ink-2)}
+
+/* 決めること: 1 行が 1 つのキー。番号・記号・文、右端に灯 */
+.rh-choices[data-kind=decide] .rh-choice{column-gap:10px;row-gap:6px;min-height:50px;padding:11px 36px 11px 14px;font-size:14px;font-weight:400}
+.rh-choices[data-kind=decide] .rh-key{font-size:13px;color:var(--b-ink-2)}
+.rh-choices[data-kind=decide] .rh-choice-label{font-size:16px;font-weight:700;line-height:1;color:var(--b-ink)}
+.rh-choices[data-kind=decide] .rh-choice[data-choice=other] .rh-choice-label{font-size:14px}
+.rh-choices[data-kind=decide] .rh-choice-text{font-size:14px;line-height:1.55;color:var(--b-ink)}
+.rh-choices[data-kind=decide] .rh-choice[data-choice=other] .rh-choice-text{color:var(--b-ink-2)}
+.rh-choices[data-kind=decide] .rh-choice::before,.rh-choices[data-kind=decide] .rh-choice::after{right:14px;width:9px;height:9px;margin-top:-4.5px}
+/* 進めてよいか・報告だけ: カードでは大きなキーを左から。見る画面の横の欄は、ほかの型と同じ数字を上・名前を下に刻むキーのまま */
+.rh-review>.rh-choices:is([data-kind=approve],[data-kind=report]){justify-self:start;align-self:flex-start}
+.rh-review>.rh-choices[data-kind=approve]{grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,400px)}
+.rh-review>.rh-choices[data-kind=report]{grid-template-columns:minmax(0,1fr);width:min(100%,196px)}
+.rh-review>.rh-choices:is([data-kind=approve],[data-kind=report]) .rh-choice{justify-content:flex-start;gap:10px;height:50px;padding:0 34px 0 14px;font-size:15px;font-weight:700}
+.rh-review>.rh-choices:is([data-kind=approve],[data-kind=report]) .rh-key{font-size:13px;font-weight:500}
+.rh-review>.rh-choices:is([data-kind=approve],[data-kind=report]) .rh-choice::before,.rh-review>.rh-choices:is([data-kind=approve],[data-kind=report]) .rh-choice::after{right:13px;width:9px;height:9px;margin-top:-4.5px}
+.rh-v-side .rh-choices:is([data-kind=approve],[data-kind=report]){grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* 進めて の 1 回目: キーの灯が点滅し、台の下に 3 秒の残りが縮んでいく */
+.rh-card[data-armed] .rh-choice[data-choice=go]{outline:2px solid rgba(var(--b-ok-g),.55);outline-offset:3px}
+.rh-card[data-armed] .rh-choice[data-choice=go]::after{opacity:1;animation:b-armed-blink .5s steps(1) infinite}
+.rh-card[data-armed] .rh-choices[data-kind=approve]::after{content:"";position:absolute;left:10px;bottom:5px;width:calc((100% - 28px) / 2);height:3px;border-radius:2px;background:var(--b-ok);box-shadow:0 0 6px 1px rgba(var(--b-ok-g),.55);transform-origin:0 50%;animation:b-armed-left 3s linear forwards}
+@keyframes b-armed-blink{50%{opacity:.2}}
+@keyframes b-armed-left{to{transform:scaleX(0)}}
+
+/* ---- 答えて 1 行にたたんだカード: 樹脂に一段沈み、頭の灯と題と答えが 1 行に並ぶ ---- */
+.rh-card.rh-answered:not([data-open]){gap:6px 16px;padding:12px 8em 12px 22px;background:color-mix(in srgb,var(--b-deck) 50%,var(--b-resin));
+  box-shadow:inset 0 1px 2px rgba(var(--b-sh),calc(.1 * var(--b-sh-k))),0 0 0 1px rgba(var(--b-sh),calc(.1 * var(--b-sh-k))),0 1px 0 1px rgba(var(--b-hl),calc(.5 * var(--b-hl-k)))}
+.rh-card.rh-answered:not([data-open]):hover{background:var(--b-deck)}
+.rh-card.rh-answered:not([data-open])>*{margin:0}
+.rh-card.rh-answered:not([data-open])::before{content:"";order:-1;flex:none;width:9px;height:9px;border-radius:50%;
+  background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-c,var(--b-lens)) 58%);box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 6px 1px rgba(var(--b-g,0,0,0),.55)}
+.rh-item.rh-answered:not([data-open]):not([data-review-kind=look]) .rh-answer:not([data-ask=true])::before{content:none}
+.rh-card.rh-answered:not([data-open]) .rh-tags{flex-wrap:nowrap;order:2}
+.rh-card.rh-answered:not([data-open]) :is(.rh-card-head,h3){order:0;flex:0 1 auto;max-width:46%}
+.rh-card.rh-answered:not([data-open]) h3{display:block;overflow:hidden;font-size:14.5px;font-weight:700;white-space:nowrap;text-overflow:ellipsis}
+.rh-card.rh-answered:not([data-open]) .rh-card-head>h3{max-width:none}
+.rh-card.rh-answered:not([data-open]) .rh-answer{order:1;flex:1 1 0;overflow:hidden;font-weight:500;white-space:nowrap;text-overflow:ellipsis}
+.rh-card.rh-answered:not([data-open]) h3::after{color:var(--b-ink-2);font-weight:500}
+/* 答えたあとは急ぎの表示器を消し、ふつうの札に戻す */
+.rh-card.rh-answered:not([data-open]) .rh-tag-urgent{background:none;color:var(--b-ink-2);font-weight:500;text-shadow:none;box-shadow:inset 0 0 0 1px rgba(var(--b-sh),calc(.3 * var(--b-sh-k)))}
+.rh-card.rh-answered[data-open] h3::after{content:none}
+
+@media (max-width:1000px){
+  .rh-card.rh-answered:not([data-open]) :is(.rh-card-head,h3){max-width:none;flex:1 1 100%}
+  .rh-card.rh-answered:not([data-open]) .rh-answer{flex:1 1 0}
+}
+@media (max-width:760px){
+  .rh-card.rh-item:not([data-review-kind=look]){padding:16px 14px 18px}
+  .rh-card.rh-answered:not([data-open]){padding:10px 14px}
+  .rh-card.rh-answered:not([data-open]) h3::after{content:none}
+  .rh-choices[data-kind=decide] .rh-choice{padding-left:10px;column-gap:8px}
+  .rh-choices[data-kind=approve]{width:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .rh-card[data-armed] .rh-choice[data-choice=go]::after,.rh-card[data-armed] .rh-choices[data-kind=approve]::after{animation:none!important}
+}
+
+/* 見る画面の右の欄でも、決めることの選択肢は 1 行ずつの横長にする（見た目を選ぶ用の縦長のキーにしない） */
+.rh-v-side .rh-choices[data-kind=decide]{display:grid;grid-template-columns:1fr;gap:8px}
+.rh-v-side .rh-choices[data-kind=decide] .rh-choice{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-rows:auto auto;align-items:center;justify-content:stretch;column-gap:10px;row-gap:4px;height:auto;min-height:48px;padding:10px 30px 10px 12px;text-align:left}
+.rh-v-side .rh-choices[data-kind=decide] .rh-key{grid-column:1;grid-row:1 / span 2}
+.rh-v-side .rh-choices[data-kind=decide] .rh-choice-label{grid-column:2;grid-row:1 / span 2;font-size:15px}
+.rh-v-side .rh-choices[data-kind=decide] .rh-choice-rec{grid-column:3;grid-row:1;justify-self:start}
+.rh-v-side .rh-choices[data-kind=decide] .rh-choice-text{grid-column:3;grid-row:2;font-size:13px;line-height:1.5;white-space:normal}
+.rh-v-side .rh-choices[data-kind=decide] .rh-choice:not(:has(.rh-choice-rec)) .rh-choice-text{grid-row:1 / span 2}
+.rh-v-side .rh-choices[data-kind=decide] .rh-choice::before,.rh-v-side .rh-choices[data-kind=decide] .rh-choice::after{top:12px;right:12px}
+
+/* ===== 質問箱: ほか・待って の書く欄と、送った手応え =====
+ * 書く欄は「聞きたい」の質問欄と同じ家族: 沈んだ欄に書き、黒鉛色の主役のキーで送る。
+ * 欄は押したキーのすぐ下の板に開き、見出しの頭で押したキーと同じ色の灯が点く（どのキーの続きかが分かる）。
+ * 送ると、たたんだ行の頭の灯が一度だけ強く点いて落ち着き、行の中に送った状態の表示灯が出る。 */
+:root{--b-send-side:#0E1113;--b-send-side-2:#000000}
+:root[data-theme=dark]{--b-send-side:#8E989A;--b-send-side-2:#6F797B}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--b-send-side:#8E989A;--b-send-side-2:#6F797B}}
+
+/* 主役のキー（送る）: 黒鉛色のキャップに厚み。押すと沈む。聞きたいの「送る」も同じ形 */
+.rh-ask-send,.rh-compose-send{position:relative;height:40px;padding:0 18px;border:0;border-radius:var(--rh-radius-md);background:var(--b-ink);color:var(--b-deck);font-size:14px;font-weight:700;letter-spacing:.04em;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 var(--b-key-depth) 0 var(--b-send-side),0 calc(var(--b-key-depth) + 1px) 0 var(--b-send-side-2),0 calc(var(--b-key-depth) + 3px) 8px rgba(30,35,38,calc(.25 * var(--b-sh-k)));
+  transform:translateY(0);transition:transform 120ms cubic-bezier(.2,.8,.3,1.2),box-shadow 120ms}
+.rh-ask-send:hover,.rh-compose-send:hover{background:var(--b-ink);opacity:1;filter:brightness(1.12)}
+.rh-ask-send:active,.rh-compose-send:active{transform:translateY(3px);transition-duration:var(--rh-dur-fast);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.35),0 1px 0 var(--b-send-side),0 2px 0 var(--b-send-side-2),0 2px 3px rgba(30,35,38,calc(.2 * var(--b-sh-k)))}
+.rh-ask-send:focus-visible,.rh-compose-send:focus-visible{outline:2px solid var(--b-ink);outline-offset:3px}
+.rh-ask-box{padding-bottom:var(--b-key-depth)}
+/* 送るキーの右肩に、Enter の刻印 */
+.rh-compose-send{display:inline-flex;align-items:center;gap:8px;padding:0 14px 0 18px}
+.rh-compose-send::after{content:"↵";font-size:13px;font-weight:500;opacity:.7}
+
+/* 書く欄の板: 押したキーのすぐ下に開く */
+.rh-review .rh-compose{display:grid;gap:8px;margin:12px 0 0;padding:12px 14px calc(12px + var(--b-key-depth));border:0;border-radius:12px;background:var(--b-cap);box-shadow:var(--b-groove),0 6px 18px rgba(var(--b-sh),calc(.08 * var(--b-sh-k)))}
+.rh-review .rh-compose[hidden]{display:none}
+.rh-compose-label{display:flex;align-items:center;gap:9px;color:var(--b-ink);font-size:13px;font-weight:700;line-height:1.4}
+.rh-compose-label::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-c,var(--b-lens)) 58%);box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 6px 1px rgba(var(--b-g,0,0,0),.55)}
+.rh-compose-input{display:block;min-height:64px;max-height:200px;padding:10px 12px;border:0;border-radius:var(--rh-radius-md);background:var(--b-field);color:var(--b-ink);box-shadow:var(--b-sunk);font-size:14px;line-height:1.65;resize:none;field-sizing:content}
+.rh-compose-input:focus{outline:2px solid var(--b-ink);outline-offset:1px}
+.rh-compose-foot{gap:14px}
+.rh-compose-hint{color:var(--b-ink-2);font-size:12.5px;font-weight:500;line-height:1.5}
+/* 空で送った: 欄の縁が赤く点き、案内の頭に赤い灯。板が一度だけ短く首を振る */
+.rh-compose[data-empty] .rh-compose-input{box-shadow:var(--b-sunk),inset 0 0 0 2px var(--b-reject)}
+.rh-compose[data-empty] .rh-compose-input:focus{outline-color:var(--b-reject)}
+.rh-compose[data-empty] .rh-compose-hint{display:flex;align-items:center;gap:8px;color:var(--b-ink);font-weight:700}
+.rh-compose[data-empty] .rh-compose-hint::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-reject) 58%);box-shadow:0 0 6px 1px rgba(var(--b-reject-g),.65)}
+.rh-review .rh-compose[data-empty]{animation:b-compose-nope 260ms cubic-bezier(.3,0,.2,1)}
+@keyframes b-compose-nope{20%{transform:translateX(-5px)}45%{transform:translateX(4px)}70%{transform:translateX(-2px)}}
+
+/* 答えの行: 答えの文は切れても、送った状態の表示灯は必ず見える */
+.rh-item:not([data-review-kind=look]) .rh-answer:has(.rh-sent){display:flex;align-items:center;gap:0 12px}
+.rh-answer-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rh-card.rh-answered:not([data-open]) .rh-answer:has(.rh-sent){flex:1 1 0}
+/* 送った状態の表示灯: 小さな沈んだ窓に、灯と刻印 */
+.rh-sent{display:inline-flex;align-items:center;flex:none;gap:7px;margin:0;padding:1px 9px 1px 8px;border-radius:5px;background:var(--b-well);color:var(--b-ink);box-shadow:var(--b-sunk);font-size:var(--rh-fs-xs);font-weight:600;line-height:1.7;letter-spacing:.02em;white-space:nowrap}
+.rh-sent[data-state]{background:var(--b-well);color:var(--b-ink)}
+.rh-sent::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-sent,var(--b-lens)) 58%);box-shadow:0 0 5px 1px rgba(var(--b-sent-g,0,0,0),.6)}
+.rh-sent[data-state=done]{--b-sent:var(--b-ok);--b-sent-g:var(--b-ok-g)}
+.rh-sent[data-state=sending]{--b-sent:var(--b-fix);--b-sent-g:var(--b-fix-g)}
+.rh-sent[data-state=sending]::before{animation:b-sent-wait 1s ease-in-out infinite alternate}
+.rh-sent[data-state=local]{--b-sent:var(--b-fix);--b-sent-g:var(--b-fix-g)}
+@keyframes b-sent-wait{to{opacity:.25}}
+
+/* 送った瞬間: 骨組みの輪の光は使わず、行の頭の灯が一度だけ強く点いて落ち着く。行の面も一瞬だけ明るい */
+.rh-card[data-just-sent]{animation:b-sent-row 700ms cubic-bezier(.2,.7,.3,1)}
+.rh-card[data-just-sent].rh-answered:not([data-open])::before{animation:b-sent-lamp 700ms cubic-bezier(.2,.7,.3,1)}
+.rh-card[data-just-sent].rh-answered:not([data-open]){animation:b-sent-fold 700ms cubic-bezier(.2,.7,.3,1)}
+.rh-card[data-just-sent] .rh-sent{animation:b-sent-in 320ms 120ms cubic-bezier(.2,.8,.3,1.2) backwards}
+@keyframes b-sent-row{from{background:var(--b-cap)}}
+@keyframes b-sent-fold{from{background:var(--b-cap)}}
+@keyframes b-sent-lamp{0%{transform:scale(.6);box-shadow:0 0 0 1px rgba(255,255,255,.3)}35%{transform:scale(1.5);box-shadow:0 0 0 1px rgba(255,255,255,.5),0 0 14px 5px rgba(var(--b-g,0,0,0),.75)}}
+@keyframes b-sent-in{from{opacity:0;transform:translateX(-6px)}}
+
+@media (prefers-reduced-motion:reduce){
+  .rh-ask-send,.rh-compose-send{transition:none!important}
+  .rh-review .rh-compose[data-empty],.rh-card[data-just-sent],.rh-card[data-just-sent]::before,
+  .rh-card[data-just-sent] .rh-sent,.rh-sent[data-state=sending]::before{animation:none!important}
+}
+/* 書いている間は、まだ何も送っていないので、送った状態の表示灯を出さない */
+.rh-card[data-composing] .rh-sent{display:none}
+
+/* 答えを待つ間: 消灯のレンズが 3 つ、順に薄く点く。止まっているときは消灯のまま */
+.rh-waiting{gap:4px}
+.rh-waiting i{width:6px;height:6px;opacity:1;background:var(--b-lens);box-shadow:var(--b-sunk)}
+.rh-waiting[data-active=true] i{animation-name:b-wait;animation-timing-function:ease-in-out}
+@keyframes b-wait{0%,60%,100%{background:var(--b-lens);box-shadow:var(--b-sunk)}30%{background:radial-gradient(circle at 40% 34%,#fff 0 12%,var(--b-fix) 58%);box-shadow:0 0 6px 1px rgba(var(--b-fix-g),.6)}}
+/* 書き換わった選択肢: おすすめと同じ表示器の窓に、緑の文字で「変更」 */
+.rh-choice[data-updated] .rh-choice-text::before{padding:1px 7px;border-radius:4px;background:var(--b-window);color:var(--b-ok);font-weight:700;letter-spacing:.06em;font-size:11px;text-shadow:0 0 7px rgba(var(--b-ok-g),.7)}
+.rh-choice[data-flash]{animation-name:b-opt-flash}
+@keyframes b-opt-flash{0%{box-shadow:0 0 0 2px rgba(var(--b-ok-g),.9),0 0 18px 4px rgba(var(--b-ok-g),.45)}100%{box-shadow:0 0 0 2px transparent,0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.rh-waiting[data-active=true] i{animation:none;background:var(--b-fix)}}
+.rh-progress[data-crowded]{gap:10px}
+
+/* 見る画面: 文字だけのファイルは窓の色のまま、紙のような薄い文字で読む */
+.rh-v-text{color:#DDE2E0}
+.rh-v-text-line{color:#C9D0CE;opacity:1}
+.rh-v-text-h{color:#F1F4F2}
+.rh-v-text::-webkit-scrollbar{width:10px}
+.rh-v-text::-webkit-scrollbar-thumb{background:#4A5357;border-radius:10px;border:2px solid var(--b-window)}
+
+/* ===== どの案件のページか =====
+ * 札は帯の左に、上下 2 段ぶんの高さで独立した列を取る（進み具合のバーや節の名前を押しつぶさない）。
+ * 帯の上の行は、四隅から案件の色がにじむ淡い階調で塗り、下の段に向かって消す。地には案件の色を 3% だけ混ぜる */
+@media (min-width:761px){
+  html[data-rh-pj-head] [data-review-bar]{grid-template-columns:auto minmax(0,1fr) auto}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-pj{grid-column:1;grid-row:1/3;align-self:center;padding-right:28px;border-right:1px solid rgba(var(--b-sh),calc(.18 * var(--b-sh-k)))}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-bar-progress{grid-column:2/-1}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-now,html[data-rh-pj-head] [data-review-bar]>.rh-toc{grid-column:2}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-bar-tools{grid-column:3}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>:is(.rh-local-note,.rh-warn,.rh-manual,.rh-stale,.rh-unrouted){grid-column:2/-1}
+}
+/* スマホは、進み具合の行を今のまま残し、札は 2 段目の道具の左に置く */
+@media (max-width:760px){
+  html[data-rh-pj-head] [data-review-bar]{grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-pj{grid-column:1;grid-row:2;align-self:center}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-bar-progress{grid-column:1/-1}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>.rh-bar-tools{grid-column:2;grid-row:2}
+  html[data-rh-pj-head] [data-review-bar]>.rh-bar>:is(.rh-local-note,.rh-warn,.rh-manual,.rh-stale,.rh-unrouted){grid-column:1/-1}
+}
+.rh-pj-title{color:var(--b-ink)}
+.rh-pj-kind{color:var(--b-ink-2)}
+html[data-rh-pj-band] :is([data-review-bar],.rh-bar-fixed){isolation:isolate}
+html[data-rh-pj-band] :is([data-review-bar],.rh-bar-fixed)::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(60% 140% at 0% 0%,color-mix(in srgb,color-mix(in srgb,var(--rh-pj) 85%,#fff) 28%,transparent),transparent 70%),
+    radial-gradient(55% 140% at 100% 0%,color-mix(in srgb,var(--rh-pj) 28%,transparent),transparent 70%),
+    radial-gradient(50% 120% at 0% 100%,color-mix(in srgb,color-mix(in srgb,var(--rh-pj) 85%,#000) 20%,transparent),transparent 70%),
+    radial-gradient(50% 120% at 100% 100%,color-mix(in srgb,color-mix(in srgb,var(--rh-pj) 70%,#fff) 20%,transparent),transparent 70%);
+  -webkit-mask-image:linear-gradient(#000 0 35%,transparent 85%);mask-image:linear-gradient(#000 0 35%,transparent 85%)}
+:root[data-rh-pj-bg]{--rh-bg:color-mix(in srgb,var(--rh-pj) 3%,var(--b-resin));--b-bar-bg:color-mix(in srgb,var(--rh-bg) 92%,transparent)}
+html[data-rh-pj-bg]{background:var(--rh-bg)}

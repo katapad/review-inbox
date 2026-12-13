@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja" data-review-key="__PAGE_KEY__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<link rel="stylesheet" href="_review/review-hub.css">
+<link rel="stylesheet" href="_review/theme.css">
+<script src="_review/review-hub.js" defer></script>
+</head>
+<body>
+<!--
+  使い方（このコメントは残してよい）
+  - 画面ごとに <section class="rh-section"> を 1 つ。見出しには【画面の種類】を付けて、どの画面の案か一目で分かるようにする
+  - 最新・決定の案は .rh-grid の先頭に置き、data-review-latest と「最新」「決定」のバッジを付ける
+  - 指摘済み・不採用・途中経過の案は <details data-review-past> に移す。消さない（あとで見直せる）
+  - 答えてほしい質問も、画像つきのカードにしてこのページに入れる。文字だけの別ページにしない
+  - data-review-id は一度付けたら変えない。変えると、それまでの入力がそのカードに戻らない
+  - 画像を <a target="_blank"> で包んでもよい（押すとページの中の見る画面が開く）。「触ってみる」の動く見本は見る画面の中に出る
+-->
+<div data-review-bar>
+  <nav class="rh-toc" aria-label="画面">
+    <a href="#s-viewer">ビューアー</a>
+    <a href="#s-editor">エディター</a>
+  </nav>
+</div>
+
+<section class="rh-section" id="s-viewer">
+  <h2>【ビューアー】公開ビューアー</h2>
+  <p>見る人の画面。何をする画面かを 1 行で書く</p>
+  <div class="rh-grid">
+
+    <article class="rh-card" data-review-id="v-a2" data-review-owner="__OWNER__" data-review-agent="__AGENT__" data-review-name="ビューアー a2" data-review-latest>
+      <h3><span class="rh-screen">ビューアー</span>a2　直し 2 回目<span class="rh-badge">最新</span></h3>
+      <p>前の案から何を変えたかを 1 行で書く</p>
+      <div class="rh-shots">
+        <figure><figcaption>ふだん</figcaption><a href="viewer/a2/pc.png" target="_blank"><img src="viewer/a2/pc.png" loading="lazy" alt="ふだんの画面"></a></figure>
+        <figure><figcaption>山場</figcaption><a href="viewer/a2/pc-open.png" target="_blank"><img src="viewer/a2/pc-open.png" loading="lazy" alt="開いた画面"></a></figure>
+        <figure class="rh-phone"><figcaption>スマホ</figcaption><a href="viewer/a2/sp.png" target="_blank"><img src="viewer/a2/sp.png" loading="lazy" alt="スマホの画面"></a></figure>
+      </div>
+      <div class="rh-links"><a href="viewer/a2/" target="_blank">触ってみる</a><a href="viewer/a2/compare.html" target="_blank">a との比較</a></div>
+    </article>
+
+  </div>
+  <details data-review-past>
+    <summary>過去の案（指摘済み・不採用）を見る</summary>
+    <div class="rh-grid">
+      <article class="rh-card" data-review-id="v-a" data-review-owner="__OWNER__" data-review-agent="__AGENT__" data-review-name="ビューアー a">
+        <h3><span class="rh-screen">ビューアー</span>a　最初の案</h3>
+        <p>不採用・指摘済みの理由を 1 行で書く</p>
+        <div class="rh-shots"><figure><figcaption>ふだん</figcaption><img src="viewer/a/pc.png" loading="lazy" alt="ふだんの画面"></figure></div>
+      </article>
+    </div>
+  </details>
+  <h3>この画面で答えてほしいこと</h3>
+  <div class="rh-grid">
+    <article class="rh-card" data-review-id="q-v-example" data-review-owner="__OWNER__" data-review-agent="__AGENT__" data-review-name="質問: 〇〇の置き場所">
+      <h3><span class="rh-screen">ビューアー</span>〇〇の置き場所はどれがよいか</h3>
+      <p>選択肢を画像で並べ、違いを 1 行ずつ書く。担当のおすすめがあれば理由を 1 行</p>
+      <div class="rh-shots"><figure><figcaption>案 1</figcaption><img src="viewer/q/1.png" loading="lazy" alt="案 1"></figure><figure><figcaption>案 2</figcaption><img src="viewer/q/2.png" loading="lazy" alt="案 2"></figure></div>
+    </article>
+  </div>
+</section>
+
+<section class="rh-section" id="s-editor">
+  <h2>【エディター】編集画面</h2>
+  <p>編集する人の画面</p>
+  <div class="rh-grid">
+    <!-- 同じ形でカードを並べる -->
+  </div>
+</section>
+</body>
+</html>

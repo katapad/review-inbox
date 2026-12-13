@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Inbox Portal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="portal.css">
+</head>
+<body>
+<aside class="pt-side">
+  <div class="pt-head">
+    <span class="pt-title">質問箱</span><span class="pt-total" hidden></span>
+    <button type="button" class="pt-fold" aria-expanded="true" aria-keyshortcuts="Meta+Backslash" aria-label="左の列を閉じる" title="左の列を閉じる　⌘\"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+  <ol class="pt-list" aria-label="質問箱の一覧"></ol>
+  <p class="pt-empty" hidden>この PC に表示できる質問箱は、まだありません。担当のエージェントが質問箱のサーバーを起動すると、ここに表示されます。</p>
+  <div class="pt-foot">
+    <button type="button" class="pt-keys-btn" aria-expanded="false" aria-controls="pt-keys" aria-keyshortcuts="?" aria-label="キー操作の一覧" title="キー操作の一覧　?">?</button>
+    <div class="pt-keys" id="pt-keys" role="dialog" aria-label="キー操作の一覧" tabindex="-1" hidden>
+      <table>
+        <tr><th scope="row">⌘1〜⌘9</th><td>上から 1〜9 番目の質問箱を開く</td></tr>
+        <tr><th scope="row">⌥↑・⌥↓</th><td>1 つ上・下の質問箱を開く</td></tr>
+        <tr><th scope="row">質問箱をドラッグ</th><td>左の列の並び順を変える</td></tr>
+        <tr><th scope="row">境をドラッグ</th><td>左の列の幅を変える。ダブルクリックでデフォルトの幅に戻す</td></tr>
+        <tr><th scope="row">⌘\</th><td>左の列を閉じる・開く</td></tr>
+        <tr><th scope="row">?</th><td>この一覧を開く・閉じる</td></tr>
+      </table>
+    </div>
+  </div>
+</aside>
+<div class="pt-handle" role="separator" aria-orientation="vertical" aria-label="左の列の幅" title="ドラッグで左の列の幅を変える。ダブルクリックでデフォルトの幅に戻す" tabindex="0"></div>
+<main class="pt-main">
+  <div class="pt-stopped" hidden>
+    <p class="pt-stopped-title">この質問箱のサーバーは止まっています</p>
+    <p>サーバーの自動再起動を設定していれば、1 分以内にこのサーバーが再起動します。1 分たっても止まったままなら、担当のエージェントに起動を頼んでください。</p>
+  </div>
+  <p class="pt-pick" hidden>左の列で質問箱を選んでください。</p>
+</main>
+<script src="portal.js"></script>
+</body>
+</html>

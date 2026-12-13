@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja" data-review-key="demo-inbox">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>こむぎ堂の質問箱</title>
+<link rel="stylesheet" href="_review/review-hub.css">
+<link rel="stylesheet" href="_review/theme.css">
+<script src="_review/review-hub.js" defer></script>
+</head>
+<body>
+<div data-review-bar></div>
+<section class="rh-section" id="s-decide">
+  <h2>【決めること】いま答えてほしいこと</h2>
+  <p>返事が無いときにどうするかは、各カードに書いています</p>
+  <div class="rh-grid">
+    <article class="rh-card" data-review-id="d-quality" data-review-kind="decide" data-review-owner="demo" data-review-tags="こむぎ堂|トップ|#12" data-review-default="A" data-review-urgent data-review-due="__DUE__" data-review-due-at="__DUE_AT__">
+      <h3>トップの写真を、表示の速さと画質のどちらに合わせるか</h3>
+      <div class="rh-context">
+        <p><strong>場所</strong>　トップの大きな写真。1 枚 2MB ある</p>
+        <p><strong>いま</strong>　スマホの回線だと、出るまで 3 秒ほど白いままになる</p>
+        <p><strong>なぜいま</strong>　写真の出し方を決めれば、今週中に直せる</p>
+      </div>
+      <div class="rh-shots"><figure><figcaption>いまのトップ、パソコンの画面</figcaption><img src="sample/a-pc.svg" alt="トップの大きな写真がある画面"></figure></div>
+      <ol class="rh-options">
+        <li data-option="A" data-recommended>最初は軽い写真を出し、高画質の写真を読み込み終えたら切り替える</li>
+        <li data-option="B">最初から高画質の写真を出す</li>
+      </ol>
+      <p class="rh-reason">A は待ち時間が短く、最後は高画質の写真になる。B は回線が遅いと、白い時間が長い</p>
+    </article>
+    <article class="rh-card" data-review-id="d-pin" data-review-kind="decide" data-review-owner="demo" data-review-tags="こむぎ堂|お店を探す画面|#15" data-review-default="A">
+      <h3>地図でお店のマーカーを押したとき、右の一覧をそのお店まで自動でスクロールするか</h3>
+      <p class="rh-context">お店を探す画面は、左に地図、右にお店の一覧がある。いまは地図のマーカーを押しても一覧は自動でスクロールしないので、お客さんは押したお店を一覧で探し直す必要がある</p>
+      <ol class="rh-options">
+        <li data-option="A" data-recommended>一覧をそのお店まで自動でスクロールする</li>
+        <li data-option="B">いまのまま、一覧は自動でスクロールしない</li>
+        <li data-option="C">一覧の代わりに、押したお店の詳細だけを出す</li>
+      </ol>
+      <p class="rh-reason">A は、地図で押したお店が一覧のどこにあるか、すぐ分かる。B は画面を変えないので、作る手間がかからない。C は詳細を広く出せるが、一覧に戻る手間が増える</p>
+    </article>
+  </div>
+</section>
+<section class="rh-section" id="s-approve">
+  <h2>【進めてよいか】あとで戻すのに手間がかかる操作</h2>
+  <p>返事が無ければ進めません</p>
+  <div class="rh-grid">
+    <article class="rh-card" data-review-id="a-merge" data-review-kind="approve" data-review-owner="demo" data-review-tags="こむぎ堂|PR #31">
+      <h3>トップと、お店を探す画面の新しいデザインを、本番のサイトに公開してよいか</h3>
+      <p class="rh-context">新しいデザインは、手元の PC とテスト環境で確認済み。公開すると、お客さんが見る本番のサイトが新しいデザインに変わる。元のデザインに戻すには、半日かかる</p>
+      <div class="rh-shots">
+        <figure><figcaption>前</figcaption><img src="sample/old-pc.svg" alt="前"></figure>
+        <figure><figcaption>後</figcaption><img src="sample/a-pc.svg" alt="後"></figure>
+      </div>
+    </article>
+  </div>
+</section>
+<section class="rh-section" id="s-look">
+  <h2>【トップ】見た目を選ぶ</h2>
+  <p>明日の朝のパンを取り置く人が、最初に見る画面</p>
+  <div class="rh-grid">
+    <article class="rh-card" data-review-id="l-a" data-review-owner="demo" data-review-name="トップ 写真を大きく">
+      <h3>写真を大きく</h3>
+      <p>予約ボタンを見出しのすぐ下に移した</p>
+      <div class="rh-shots">
+        <figure><figcaption>ふだん</figcaption><img src="sample/a-pc.svg" alt=""></figure>
+        <figure class="rh-phone"><figcaption>スマホ</figcaption><img src="sample/a-sp.svg" alt=""></figure>
+      </div>
+    </article>
+    <article class="rh-card" data-review-id="l-b" data-review-owner="demo" data-review-name="トップ 地図から選ぶ">
+      <h3>地図から選ぶ</h3>
+      <p>受け取るお店を先に決める流れ</p>
+      <div class="rh-shots">
+        <figure><figcaption>ふだん</figcaption><img src="sample/b-pc.svg" alt=""></figure>
+        <figure class="rh-phone"><figcaption>スマホ</figcaption><img src="sample/b-sp.svg" alt=""></figure>
+      </div>
+    </article>
+  </div>
+</section>
+<section class="rh-section" id="s-report">
+  <h2>【報告】済んだこと</h2>
+  <p>押さなくても構いません</p>
+  <div class="rh-grid">
+    <article class="rh-card" data-review-id="r-fix" data-review-kind="report" data-review-owner="demo" data-review-tags="こむぎ堂|#9">
+      <h3>予約の確認メールが 2 通届く不具合を直しました</h3>
+      <p>送る処理が 2 回呼ばれていた。1 回だけにして、確認のテストを足した</p>
+    </article>
+  </div>
+</section>
+</body>
+</html>
