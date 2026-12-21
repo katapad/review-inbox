@@ -48,6 +48,13 @@ NOT_QUESTION = re.compile(r"質問(じゃ|では)(ない|なかった|ありま�
 def asking_sentence(tail):
     """終わりの数行で、文の終わりが依頼者への質問か頼みになっている最初の文。無ければ空。"""
     for line in tail.splitlines():
+        # 「」の中は、依頼者の発言やカードの題を引いたもので、自分の問いではない
+        # （返事の終わりの「元の要求: 「…？」」の行で止めていた。2026-12-11）
+        # 「」が入れ子でも外の「」まで消えるよう、内側から順に消す
+        # （「いつも思うが、「そろえる」ってなに？」で止めていた。2026-11-28）
+        prev = None
+        while prev != line:
+            prev, line = line, re.sub(r"「[^「」]*」", "", line)
         for sentence in re.split(r"(?<=[。！!？?])", line):
             # 文末の絵文字・記号を外す。？は残す
             s = re.sub(r"[^\w？?]+$", "", sentence.strip())

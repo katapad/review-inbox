@@ -49,6 +49,13 @@ with tempfile.TemporaryDirectory() as tmp:
         ("終わったら声をかけてと頼むだけの返事は通す", {"cwd": repo, "last_assistant_message": "台本 PC で更新してね。終わったら教えてね。こっちから確かめるね。"}, False),
         ("済んだら知らせてと頼むだけの返事は通す", {"cwd": repo, "last_assistant_message": "済んだら知らせてください"}, False),
         ("どれがいいか教えてと頼む返事は止める", {"cwd": repo, "last_assistant_message": "案は 3 つ。どれがいいか教えてね"}, True),
+        # 2026-12-11 の誤った止め 2 件。返事の終わりに、依頼者の発言を「」で引いた行があり、その中の ？ で止めていた
+        ("依頼者の発言を「」で引いた行の ？ では止めない", {"cwd": repo, "last_assistant_message":
+            "作り替えを頼んだよ。\n\n元の要求: 「こういうのSlopですよ。？とかでいいんじゃないの。」\n検証根拠: 送信は受け付けられた。"}, False),
+        ("「」で引いた質問のあとに自分で聞いたら止める", {"cwd": repo, "last_assistant_message":
+            "元の要求: 「Chromeのアプリウィンドウってなに？」\nどっちにする？"}, True),
+        ("「」が入れ子の引用の ？ では止めない", {"cwd": repo, "last_assistant_message":
+            "元の要求: 「いつも思うが、「そろえる」ってなに？」\n検証根拠: 元の文を grep で見つけた。"}, False),
         ("2 回目の止めは通す", {"cwd": repo, "stop_hook_active": True, "last_assistant_message": "いい？"}, False),
         ("質問箱の無い案件は通す", {"cwd": bare, "last_assistant_message": "いい？"}, False),
         ("NO_REPLY は通す（Claude Code）", {"cwd": repo, "last_assistant_message": "NO_REPLY"}, False),
