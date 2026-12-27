@@ -127,6 +127,17 @@ with sync_playwright() as p:
     # 開いた直後の位置（いちばん上）で押す。J で中央へ寄せたままだと、たたんだあとマウスの下に次のカードが来ない
     pg.evaluate("scrollTo(0, 0)")
     pg.wait_for_timeout(300)
+    # カードに音声を置いて鳴らしておく。答えてたたまれたら止まるかを、あとで確認する。音は無音の WAV で、
+    # 消音にしておけば、ブラウザが操作なしの再生を止めない
+    pg.evaluate("""id => { const n = 8000 * 5, b = new ArrayBuffer(44 + n), v = new DataView(b);
+        const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+        w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+        v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true);
+        v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+        const a = document.createElement('audio'); a.id = 'rh-test-audio'; a.muted = true; a.loop = true; a.controls = true;
+        a.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+        document.querySelector('[data-review-id="' + id + '"] h3').after(a); return a.play(); }""", d)
+    playing = pg.evaluate("!document.getElementById('rh-test-audio').paused")
     btn = card.locator('.rh-choice[data-choice="opt-A"]')
     box = btn.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -145,10 +156,18 @@ with sync_playwright() as p:
     collapsed = "rh-answered" in (card.get_attribute("class") or "") and not card.locator(".rh-choices").is_visible()
     answer = card.locator(".rh-answer").inner_text()
     check("答えたカードは 1 行にたたまれ、題と答えが見える", collapsed and answer.startswith("答え: A") and card.locator("h3").is_visible(), answer)
+    paused = pg.evaluate("document.getElementById('rh-test-audio').paused")
+    check("答えてカードがたたまれたら、カードの中の音声と動画を止める", playing and paused, f"鳴らした {playing}・止まった {paused}")
     card.locator("h3").click()
     opened = card.locator(".rh-choices").is_visible()
+    pg.evaluate("document.getElementById('rh-test-audio').play()")
+    replay = pg.evaluate("!document.getElementById('rh-test-audio').paused")
     card.locator("h3").click()
     check("たたんだカードは題を押すと開き、もう一度で閉じる", opened and not card.locator(".rh-choices").is_visible())
+    paused = pg.evaluate("document.getElementById('rh-test-audio').paused")
+    check("開いたカードを題でたたんでも、中の音声と動画を止める", replay and paused, f"鳴らした {replay}・止まった {paused}")
+    # 置いた音声を外す。あとの確認で、カードの中身の数を変えないため
+    pg.evaluate("document.getElementById('rh-test-audio').replaceWith()")
 
     d2 = by["decide"][1] if len(by["decide"]) > 1 else None
     if d2:

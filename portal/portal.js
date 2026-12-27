@@ -126,6 +126,8 @@
       var f = document.createElement('iframe');
       f.src = p.url;
       f.title = lookOf(p).name;
+      // 質問箱は別のポートで、iframe の外の住所になる。許可が無いと、カードの動画を全画面にできない
+      f.allow = 'fullscreen';
       main.appendChild(f);
       frames[p.id] = f;
     }

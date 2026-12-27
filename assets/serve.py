@@ -56,6 +56,8 @@ except ImportError:  # Windows
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 API_RE = re.compile(r"^((?:/[^/]+)*)/_review/api/(ping|feedback|replies|status|tidy|push)$")
+# Range の頼みのうち、1 つの範囲だけのもの。複数の範囲を頼まれたときは、ファイルを丸ごと返す
+RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 MAX_BODY = 2 * 1024 * 1024
 write_lock = threading.Lock()
 OWNER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -959,6 +961,59 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # 判断を返したあとに古い JS や画像が残らないよう、手元の配信では毎回読み直させる
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def send_head(self):
+        """Range の付いた頼みに、ファイルの一部を 206 で返す。
+
+        標準の SimpleHTTPRequestHandler は Range を無視して、毎回ファイルを丸ごと返す。Chrome は、途中だけを
+        返せないサーバーの動画をシークできず、再生と一時停止しかできなくなる。
+        """
+        self._range_left = None
+        m = RANGE_RE.match(self.headers.get("Range", "").strip())
+        path = self.translate_path(self.path)
+        if not m or not os.path.isfile(path):
+            return super().send_head()
+        try:
+            f = open(path, "rb")
+        except OSError:
+            self.send_error(404, "File not found")
+            return None
+        size = os.fstat(f.fileno()).st_size
+        first, last = m.groups()
+        if first:
+            start, end = int(first), min(int(last), size - 1) if last else size - 1
+        elif last:
+            # 「bytes=-500」は、終わりの 500 バイト
+            start, end = max(size - int(last), 0), size - 1
+        else:
+            start, end = 0, -1
+        if start > end:
+            f.close()
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        f.seek(start)
+        self._range_left = end - start + 1
+        return f
+
+    def copyfile(self, source, outputfile):
+        left = getattr(self, "_range_left", None)
+        if left is None:
+            return super().copyfile(source, outputfile)
+        while left > 0:
+            chunk = source.read(min(left, 64 * 1024))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            left -= len(chunk)
 
     # フォルダの中身の一覧は出さない（保存の全キーが見えてしまうため）
     def list_directory(self, path):

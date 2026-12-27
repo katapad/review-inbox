@@ -1348,7 +1348,7 @@
     if (rec.kind !== 'look') {
       node.addEventListener('focusout', function () { setTimeout(function () { repaint(rec); }, 0); });
       // 答えて 1 行にたたんだカードは、題を押すと開く
-      if (h3) h3.addEventListener('click', function () { if (node.classList.contains('rh-answered')) node.toggleAttribute('data-open'); });
+      if (h3) h3.addEventListener('click', function () { if (node.classList.contains('rh-answered')) toggleOpen(node); });
     }
     var slot = node.querySelector('[data-review-slot]');
     (slot || node).appendChild(box);
@@ -1440,7 +1440,7 @@
     // 聞きたい（質問中）は、書いた質問と答えを待つ様子が見えるよう、たたまない
     var answered = !!e.choice && e.choice !== 'ask' && rec.kind !== 'look' && !rec.el.hasAttribute('data-composing')
       && (isSettled(e.choice) || e.choice === 'go' || (!!e.note && !rec.el.contains(document.activeElement)));
-    if (answered && !rec.el.classList.contains('rh-answered')) rec.el.removeAttribute('data-open');
+    if (answered && !rec.el.classList.contains('rh-answered')) { rec.el.removeAttribute('data-open'); pauseMedia(rec.el); }
     rec.el.classList.toggle('rh-answered', answered);
     if (rec.note && document.activeElement !== rec.note && rec.note.value !== e.note) rec.note.value = e.note;
     var inCmp = cmp.indexOf(rec.id) >= 0;
@@ -2055,10 +2055,16 @@
     if (rec.views && rec.views.length) { openViewer(rec, 0, rec.el, rec.shots[0] && rec.shots[0].img); return; }
     reveal(rec);
     // 答えのボタンにはフォーカスを置かない（Enter をもう一度押すと答えが付いてしまうため）。たたまれていれば開くだけ
-    if (rec.el.classList.contains('rh-answered')) rec.el.toggleAttribute('data-open');
+    if (rec.el.classList.contains('rh-answered')) toggleOpen(rec.el);
     rec.el.focus({ preventScroll: true });
     setCurrent(rec);
   }
+  // たたんだカードの動画と音声を止める。たたむと見えなくなり、音だけが鳴り続けるため
+  function pauseMedia(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('video, audio'), function (m) { if (!m.paused) m.pause(); });
+  }
+  // 答えたカードを開く・たたむ。たたんだら、中の動画と音声を止める
+  function toggleOpen(card) { if (!card.toggleAttribute('data-open')) pauseMedia(card); }
   function isFolded(rec) { return rec.el.classList.contains('rh-answered') && !rec.el.hasAttribute('data-open'); }
   // J・K は画面の位置ではなく、案の並び順といまの案から次と前を決める
   // （位置で探すと、2 列で右の列を飛ばす・スクロールの途中で押すとずれる・K が同じ案から動かない）
@@ -3343,7 +3349,7 @@
       return;
     }
     if ((k === 'q' || k === 'Q') && cur && cur.askBox) { e.preventDefault(); openAsk(cur); return; }
-    if ((k === 'o' || k === 'O') && cur && cur.el.classList.contains('rh-answered')) { e.preventDefault(); cur.el.toggleAttribute('data-open'); return; }
+    if ((k === 'o' || k === 'O') && cur && cur.el.classList.contains('rh-answered')) { e.preventDefault(); toggleOpen(cur.el); return; }
     var c = cur && choicesFor(cur).filter(function (x) { return x.hot === k; })[0];
     if (!c || !cur) return;
     // たたまれたカードの答えは、開いてからでないと替えられない（見えないまま答えが替わらないように）
