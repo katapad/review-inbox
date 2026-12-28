@@ -344,6 +344,46 @@ with sync_playwright() as p:
     check("390px 幅で横にはみ出さない", sw <= 392, f"{sw}px")
     ctx.close()
 
+    # .rh-shots の外に直接置いた写真も、押すと見る画面で大きく見られる。ページは保存の無いキーで、その場で作って返す
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    zoom_url = PAGE_URL.rsplit("/", 1)[0] + f"/zoomtest-{STAMP}.html"
+    def svg(color):
+        return "data:image/svg+xml," + __import__("urllib.parse").parse.quote(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="{color}"/></svg>')
+    zoom_html = f'''<!doctype html><html lang="ja" data-review-key="zoomtest-{STAMP}" data-review-mode="inbox">
+      <meta charset="utf-8"><link rel="stylesheet" href="_review/review-hub.css"><link rel="stylesheet" href="_review/theme.css">
+      <script src="_review/review-hub.js" defer></script><div data-review-bar></div><section class="rh-section"><h2>選ぶこと</h2><div class="rh-grid">
+      <article class="rh-card" data-review-id="zoom" data-review-kind="decide"><h3>写真を直接置いたカード</h3>
+      <div class="rh-context"><p>状況の説明</p><img src="{svg('#c33')}" alt="赤い写真"><img src="{svg('#36c')}" alt="青い写真"></div>
+      <ol class="rh-options"><li data-option="A">A の方法</li><li data-option="B">B の方法</li></ol></article></div></section></html>'''
+    used_keys.add(f"zoomtest-{STAMP}")
+    ctx.route(zoom_url, lambda route: route.fulfill(status=200, body=zoom_html, content_type="text/html; charset=utf-8"))
+    pg = ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(zoom_url)
+    pg.wait_for_selector(".rh-bar")
+    card_img = lambda alt: pg.locator(f'[data-review-id="zoom"] img[alt="{alt}"]')
+    def viewer_alt():
+        try:
+            pg.wait_for_selector(".rh-v-img", state="visible", timeout=3000)
+            return pg.locator(".rh-v-img").get_attribute("alt")
+        except Exception:
+            return None
+    card_img("赤い写真").click()
+    first = viewer_alt()
+    pg.keyboard.press("l")
+    pg.wait_for_timeout(300)
+    second = viewer_alt()
+    check("状況の欄に直接置いた写真も、押すと見る画面で開き、L で次の写真へ移る", first == "赤い写真" and second == "青い写真", f"{first} → {second}")
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(300)
+    card_img("青い写真").focus()
+    pg.keyboard.press("Enter")
+    check("直接置いた写真は、キーボードの Enter でも見る画面で開く", viewer_alt() == "青い写真")
+    check("直接置いた写真のカード: 画面のエラーが無い", not errors, " | ".join(errors[:3]))
+    ctx.close()
+
     owner_key = None
     if ROOT and owned:
         import glob

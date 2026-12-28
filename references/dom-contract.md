@@ -233,6 +233,7 @@ nav.rh-progress[data-dense][data-crowded]
 ```
 
 - `.rh-shots[data-rh-fit]` は、1 枚目の写真が縦長のときに付く
+- `img.rh-zoom[role=button]` は、`.rh-shots` の外に直接置いた写真に付く。押すと見る画面で開く。`.rh-frame` では包まず、ピンの点も付かない
 - `.rh-choice-rec` は「おすすめ」のラベル、`.rh-choice-text` は選択肢の文。どちらも、決めることのカードにだけ出る
 - `.rh-choice[data-updated]` は、担当のエージェントが `reply.py --option` で書き換えた選択肢に付く。`[data-flash]` は、依頼者がそのカードを初めて表示したときに、2.6 秒だけ付く
 - `.rh-compose[data-empty]` は、空のまま送ろうとしたときに付く

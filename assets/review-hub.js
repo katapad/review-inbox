@@ -258,6 +258,17 @@
           url: a && /\.(png|jpe?g|gif|webp|avif|svg)([?#]|$)/i.test(href) ? a.href : img.src
         });
       });
+      // .rh-shots の外に置いた写真（状況の欄の img など）も、押せば見る画面で大きく見られるようにする。
+      // リンクやボタンの中の画像は、そちらの動きに任せる
+      Array.prototype.forEach.call(node.querySelectorAll('img'), function (img) {
+        if (img.closest('.rh-shots, a, button')) return;
+        rec.shots.push({
+          fig: null, img: img, a: null, loose: true,
+          src: img.getAttribute('src'),
+          cap: img.alt || '写真 ' + (rec.shots.length + 1),
+          phone: false, url: img.src
+        });
+      });
       var seen = {};
       var addLive = function (href, label, a) {
         // iframe と「別タブで開く」に入れるので、http と https 以外（javascript: など）は使わない
@@ -1184,6 +1195,27 @@
     node.setAttribute('aria-roledescription', noun());
 
     rec.shots.forEach(function (s, i) {
+      var label = nameJoin(rec.title) + 'の「' + s.cap + '」を大きく見る';
+      // .rh-shots の外の写真は、置かれた形のまま、押したら見る画面で開くだけにする
+      if (s.loose) {
+        s.img.classList.add('rh-zoom');
+        s.img.setAttribute('tabindex', '0');
+        s.img.setAttribute('role', 'button');
+        s.img.setAttribute('aria-label', label);
+        s.img.setAttribute('aria-haspopup', 'dialog');
+        s.img.addEventListener('click', function (e) {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openViewer(rec, i, s.img, s.img);
+        });
+        s.img.addEventListener('keydown', function (e) {
+          if (e.key !== ' ' && e.key !== 'Enter') return;
+          e.preventDefault();
+          e.stopPropagation();
+          openViewer(rec, i, s.img, s.img);
+        });
+        return;
+      }
       // 写真の上にピンの点を重ねるため、画像を枠で包む
       var target = s.a && s.a.parentNode === s.fig ? s.a : s.img;
       var frame = el('span', { className: 'rh-frame' });
@@ -1193,7 +1225,6 @@
       frame.appendChild(s.dots);
       s.fig.classList.add('rh-shot');
       s.fig.setAttribute('data-rh-index', String(i));
-      var label = nameJoin(rec.title) + 'の「' + s.cap + '」を大きく見る';
       if (s.a) {
         s.a.setAttribute('aria-label', label);
         s.a.setAttribute('aria-haspopup', 'dialog');

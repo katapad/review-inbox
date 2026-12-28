@@ -304,6 +304,9 @@ body.rh-two .rh-grid{gap:24px}
 .rh-frame{padding:var(--rh-frame-pad);border-radius:var(--rh-radius-sm);background:var(--b-window);box-shadow:var(--b-window-in);transition:none}
 .rh-shots img{border-radius:2px}
 .rh-shot:hover .rh-frame{box-shadow:var(--b-window-in),0 0 0 2px var(--b-ink)}
+/* .rh-shots の外に置いた写真。押すと見る画面で大きく見られる */
+.rh-zoom{cursor:zoom-in}
+.rh-zoom:hover{box-shadow:0 0 0 2px var(--b-ink)}
 .rh-shots .rh-phone .rh-frame{max-width:180px}
 :root{--rh-frame-pad:8px}
 .rh-flash{box-shadow:0 0 0 3px var(--b-ink)!important}
