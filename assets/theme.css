@@ -695,6 +695,10 @@ body:has(.rh-card[data-review-urgent]:not(.rh-answered)) .rh-count::before{conte
 .rh-ask-btn:hover{border:0;background:var(--b-cap)}
 .rh-ask-mark{width:20px;height:20px;background:var(--b-ink);color:var(--b-deck);font-family:var(--rh-font-num);font-size:12px;font-weight:700}
 .rh-ask-btn .rh-key{font-size:12px;color:var(--b-ink-2)}
+/* 片付けるボタンのキー。ボタンの文と見分けられるよう、枠で囲む */
+.rh-tidy .rh-key{min-width:18px;height:18px;padding:0 4px 1px;border-radius:4px;font-size:12px;line-height:1;box-shadow:inset 0 0 0 1px currentColor}
+.rh-tidy[data-armed] .rh-key{color:inherit}
+@media (max-width:760px){.rh-tidy .rh-key{display:none}}
 /* 質問中は ? の灯が琥珀に点く */
 .rh-card[data-review-choice=ask] .rh-ask-mark{background:radial-gradient(circle at 40% 34%,#fff 0 10%,var(--b-fix) 62%);color:#2A2205;box-shadow:0 0 0 1px rgba(255,255,255,.35),0 0 8px 2px rgba(var(--b-fix-g),.55)}
 .rh-ask-box{gap:8px}

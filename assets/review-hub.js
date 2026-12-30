@@ -904,7 +904,7 @@
     b.hidden = mode !== 'api' || !n;
     b.disabled = tidyBusy;
     b.toggleAttribute('data-armed', !!tidyArmed);
-    b.textContent = tidyBusy ? '片付けています' : tidyArmed ? 'もう一度押すと片付けます' : '答えた ' + n + ' 件を片付ける';
+    b.firstChild.textContent = tidyBusy ? '片付けています' : tidyArmed ? 'もう一度押すと片付けます' : '答えた ' + n + ' 件を片付ける';
   }
   function tidyClick() {
     if (tidyBusy) return;
@@ -1670,7 +1670,10 @@
         el('button', { type: 'button', className: 'rh-btn rh-copy', text: 'コメントを JSON でコピー' }),
         el('button', { type: 'button', className: 'rh-btn rh-compare-open', hidden: '' }),
         el('button', { type: 'button', className: 'rh-btn rh-compare-clear', hidden: '', text: '比べる案をすべて外す' }),
-        el('button', { type: 'button', className: 'rh-btn rh-tidy', hidden: '' }),
+        el('button', { type: 'button', className: 'rh-btn rh-tidy', 'aria-keyshortcuts': 'd', hidden: '' }, [
+          el('span', { className: 'rh-tidy-label' }),
+          el('span', { className: 'rh-key', 'aria-hidden': 'true', text: 'D' })
+        ]),
         el('label', { className: 'rh-only-label' }, [
           el('input', { type: 'checkbox', className: 'rh-only-cb' }),
           el('span', { text: notYet() + 'の' + noun() + 'だけ表示' })
@@ -3284,7 +3287,7 @@
   function keySheetGroups() {
     var compareGroup = ['比べる画面', [['H L', 'すべての列を、同じ種類の写真に切り替える。← → でも操作できる'], ['J K', '操作する列を、右・左の列に移す'], ['1 2 3 4', '操作する列の案に、OK・直す・保留・却下を付ける'], ['Esc', '閉じる']]];
     if (lookOnly) return [
-      ['一覧', [['J K', '次・前の未選択の案へ移る'], ['Enter V', 'フォーカスしている案を見る画面で開く'], ['1 2 3 4', 'フォーカスしている案に、OK・直す・保留・却下を付ける'], ['I', 'フォーカスしている案のコメントを書く。Esc で入力を終える'], ['Q', '聞きたい。分からないことを担当のエージェントに質問する'], ['C', '比べる案に入れる・外す'], ['?', 'この一覧を開く・閉じる']]],
+      ['一覧', [['J K', '次・前の未選択の案へ移る'], ['Enter V', 'フォーカスしている案を見る画面で開く'], ['1 2 3 4', 'フォーカスしている案に、OK・直す・保留・却下を付ける'], ['I', 'フォーカスしている案のコメントを書く。Esc で入力を終える'], ['Q', '聞きたい。分からないことを担当のエージェントに質問する'], ['C', '比べる案に入れる・外す'], ['D D', '答えた案を片付ける。3 秒以内に 2 回押すと確定する'], ['?', 'この一覧を開く・閉じる']]],
       ['見る画面', [['H L', '写真を切り替える。← → でも操作できる。案の最後の写真から、次の案へ続く'], ['J K', '次・前の案へ移る。↓ ↑ でも操作できる'], ['I', 'コメントを書く。Esc で入力を終える'], ['Q', '聞きたい'], ['1・4', 'OK・却下を選び、次の未選択の案へ移る'], ['2・3', '直す・保留を選び、コメントの欄へ移る'], ['Enter', 'コメントを保存して次へ移る。Shift+Enter で改行'], ['写真を押す', 'その場所にピンを立てる'], ['Z', '拡大'], ['C', '比べる案に入れる・外す'], ['Esc', '閉じる']]],
       compareGroup
     ];
@@ -3292,7 +3295,7 @@
     var hasLook = recs.some(function (r) { return r.kind === 'look'; });
     return [
       ['一覧', [['J K', '次・前の未回答のカードへ移る'], ['Shift+J', '回答済みも含めて、次のカードへ移る'], ['Shift+K', '回答済みも含めて、前のカードへ移る'], ['1 2 3 4', '見た目を選ぶ: OK・直す・保留・却下'], ['1 2 3…', '決めること: ボタンに表示された数字で、選択肢か「ほか」を選ぶ'], ['1 1', '進めてよいか: 3 秒以内に 2 回押すと「進めて」で確定する'], ['2', '進めてよいか: 「待って」を選び、何を待つかを書く'], ['Enter', '写真かサンプルのあるカードを、見る画面で開く。回答済みのカードは、開くと答えを変更できる'], ['O', '回答済みのカードを開く・たたむ'], ['I', 'コメントを書く。Esc で入力を終える']]
-        .concat(hasLook ? [['C', '比べる案に入れる・外す']] : [], [['?', 'この一覧を開く・閉じる']])],
+        .concat(hasLook ? [['C', '比べる案に入れる・外す']] : [], [['D D', '回答済みのカードを片付ける。3 秒以内に 2 回押すと確定する'], ['?', 'この一覧を開く・閉じる']])],
       ['見る画面', [['H L', '写真を切り替える。← → でも操作できる'], ['J K', '次・前のカードへ移る。↓ ↑ でも操作できる'], ['1 2 3…', 'ボタンの数字キーで、表示しているカードに答える'], ['I', 'コメントを書く'], ['写真を押す', 'その場所にピンを立てる'], ['Z', '拡大'], ['Esc', '閉じる']]],
       ['聞きたい', [['Q', '内容が分からないときに Q を押して、質問を書く。担当のエージェントの答えがカードに表示されたら、選び直せる']]]
     ].concat(hasLook ? [compareGroup] : []);
@@ -3366,6 +3369,8 @@
       if (r) { e.preventDefault(); openOrFocus(r); }
       return;
     }
+    // D を 2 回で片付ける。押しっぱなしで 2 回目まで進まないよう、キーの自動の繰り返しは数えない
+    if ((k === 'd' || k === 'D') && tidyBtn && !tidyBtn.hidden) { e.preventDefault(); if (!e.repeat) tidyClick(); return; }
     var cur = curItem();
     if ((k === 'c' || k === 'C') && cur) { e.preventDefault(); toggleCompare(cur); return; }
     // Enter でいまの案を見る画面で開く（ボタンやリンクの上の Enter はそちらに任せる）

@@ -123,6 +123,7 @@ try:
         pg.goto(BASE + PAGE.name)
         pg.wait_for_function("document.documentElement.dataset.rhSaveMode === 'api'")
         btn = pg.locator(".rh-tidy")
+        label = btn.locator(".rh-tidy-label")
         check("答えが無いうちはボタンを出さない", btn.is_hidden())
 
         card = lambda rid: pg.locator(f'[data-review-id="{rid}"]')
@@ -140,19 +141,42 @@ try:
         pg.keyboard.press("Escape")
         card("b1").locator('.rh-choice[data-choice="seen"]').click()
         pg.wait_for_timeout(300)
-        check("ボタンは答えた数を出す", btn.inner_text() == "答えた 2 件を片付ける", btn.inner_text())
+        check("ボタンは答えた数を出す", label.inner_text() == "答えた 2 件を片付ける", btn.inner_text())
 
         btn.click()
-        check("1 回目は確認の文に変わるだけ", btn.inner_text() == "もう一度押すと片付けます" and PAGE.read_text(encoding="utf-8").count("data-review-tidied") == 0,
+        check("1 回目は確認の文に変わるだけ", label.inner_text() == "もう一度押すと片付けます" and PAGE.read_text(encoding="utf-8").count("data-review-tidied") == 0,
               btn.inner_text())
         pg.wait_for_timeout(3300)
-        check("3 秒たつと元に戻る", btn.inner_text() == "答えた 2 件を片付ける", btn.inner_text())
+        check("3 秒たつと元に戻る", label.inner_text() == "答えた 2 件を片付ける", btn.inner_text())
 
-        tidy_and_reload()
+        # D キーでも同じ。1 回目で確認の文に変わり、押し続けても確定しない
+        check("ボタンに D のキーが出る", btn.locator(".rh-key").is_visible() and btn.locator(".rh-key").inner_text() == "D")
+        reqs = []
+        pg.on("request", lambda r: reqs.append(r.url) if "api/tidy" in r.url else None)
+        card("a2").focus()
+        pg.keyboard.down("d")
+        pg.keyboard.down("d")  # 離さずにもう一度 down を送ると、キーの自動の繰り返しになる
+        pg.keyboard.up("d")
+        pg.wait_for_timeout(300)
+        check("D を押し続けても、確認の文に変わるだけ", label.inner_text() == "もう一度押すと片付けます" and not reqs, label.inner_text())
+        pg.wait_for_timeout(3300)
+        check("D も 3 秒たつと元に戻る", label.inner_text() == "答えた 2 件を片付ける", label.inner_text())
+        card("a2").locator(".rh-note-open").click()
+        pg.keyboard.type("dd")
+        pg.wait_for_timeout(200)
+        check("コメントの欄で dd と打っても片付けない", card("a2").locator(".rh-note").input_value() == "dd" and label.inner_text() == "答えた 2 件を片付ける" and not reqs)
+        card("a2").locator(".rh-note").fill("")
+        pg.keyboard.press("Escape")
+
+        pg.keyboard.press("d")
+        with pg.expect_navigation(timeout=10000):
+            pg.keyboard.press("d")
+        pg.wait_for_function("document.documentElement.dataset.rhSaveMode === 'api'")
+        pg.wait_for_timeout(500)
         text = PAGE.read_text(encoding="utf-8")
         past = pg.locator("details[data-review-tidied]")
         moved = sorted(past.locator("[data-review-id]").evaluate_all("ns => ns.map(n => n.dataset.reviewId)"))
-        check("2 回押すと、答えたカードだけが片付けたカードへ移る", moved == ["a1", "b1"], str(moved))
+        check("D を 2 回押すと、答えたカードだけが片付けたカードへ移る", moved == ["a1", "b1"], str(moved))
         check("答えていない・聞きたいだけ・ひと言の無い ほか は残る",
               all(pg.locator(f'section#s-a [data-review-id="{r}"]').count() == 1 for r in ("a2", "a3", "a4")))
         check("前の版を .bak に残す", len(list(ROOT.glob(PAGE.name + ".bak-*"))) == 1)

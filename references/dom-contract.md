@@ -111,7 +111,7 @@ JS がページに書き込む変数もある。上書きはせず、読むだ�
 │   ├── button.rh-copy[data-primary]
 │   ├── button.rh-compare-open
 │   ├── button.rh-compare-clear
-│   ├── button.rh-tidy[data-armed]
+│   ├── button.rh-tidy[data-armed] > .rh-tidy-label + .rh-key
 │   ├── label.rh-only-label > input.rh-only-cb
 │   ├── .rh-nav > button.rh-prev + button.rh-next
 │   └── .rh-hint
