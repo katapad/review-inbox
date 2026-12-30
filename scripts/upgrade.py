@@ -28,12 +28,17 @@ PARTS = ("review-hub.js", "review-hub.css", "serve.py")
 THEMES = ("theme.css", "theme-c.css")
 
 
+def _out(*cmd):
+    """コマンドの出力を返す。launchd から呼ぶと言語の設定が無く、ps と lsof が日本語のパスを記号に変えて出すので、UTF-8 を指定する。"""
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="surrogateescape",
+                          env=dict(os.environ, LC_ALL="en_US.UTF-8")).stdout
+
+
 def _cwds(pids):
     """プロセスごとの作業フォルダを {pid: path} で返す。lsof は 1 回の起動に 1 秒ほどかかるので、全部の PID をまとめて 1 回で取得する。"""
     if not pids:
         return {}
-    out = subprocess.run(["lsof", "-a", "-p", ",".join(map(str, pids)), "-d", "cwd", "-Fpn"],
-                         capture_output=True, text=True).stdout
+    out = _out("lsof", "-a", "-p", ",".join(map(str, pids)), "-d", "cwd", "-Fpn")
     found, pid = {}, None
     for line in out.splitlines():
         if line.startswith("p"):
@@ -43,23 +48,41 @@ def _cwds(pids):
     return found
 
 
+def _splits(text):
+    """text を空白の 1 か所で 2 つに分けた組を、左から順に返す。"""
+    return [(text[:m.start()], text[m.end():]) for m in re.finditer(r"\s+", text)]
+
+
+def _argv(head, port, tail, cwd):
+    """ps の 1 行から取った、ポートの前（実行ファイルと serve.py）と後ろ（root と待ち受けの宛先）を、引数の並びに戻す。
+    ps は引数を空白でつなぐだけなので、パスの中の空白と区切りの空白を文字だけでは見分けられない。実際にあるパスになる分け方を選ぶ。"""
+    at = lambda path: os.path.join(cwd, path)
+    pairs = _splits(head)
+    exe, script = next((p for p in pairs if os.path.isfile(at(p[1]))), pairs[-1])
+    if os.path.isdir(at(tail)):
+        rest = [tail]
+    else:
+        rest = next((list(p) for p in reversed(_splits(tail)) if os.path.isdir(at(p[0])) and " " not in p[1]), tail.split())
+    # フォルダが消えていて確かめられないときは、空白の無いパスとして読む。それでも引数が多すぎる行は、serve.py を動かしている行ではない
+    return [exe, script, port] + rest if len(rest) <= 2 else None
+
+
 def running():
     """serve.py を動かしているプロセスを {root: (pid, port, cwd, argv)} で返す。"""
-    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
     rows = []
-    for line in out.splitlines():
+    for line in _out("ps", "-axo", "pid=,command=").splitlines():
         # serve.py <port> <root> [<待ち受けの宛先>]
-        m = re.match(r"\s*(\d+)\s+(.*?)\s(\S*_review/serve\.py)\s+(\d+)\s+(\S+)(?:\s+(\S+))?\s*$", line)
+        m = re.match(r"\s*(\d+)\s+(\S.*\s.*_review/serve\.py)\s+(\d+)\s+(\S.*?)\s*$", line)
         if m:
-            rows.append(m)
-    cwds = _cwds([int(m.group(1)) for m in rows])
+            rows.append((int(m.group(1)), m.group(2), m.group(3), m.group(4)))
+    cwds = _cwds([r[0] for r in rows])
     found = {}
-    for m in rows:
-        pid, exe, script, port, root = int(m.group(1)), m.group(2).split()[-1], m.group(3), m.group(4), m.group(5)
-        extra = [m.group(6)] if m.group(6) else []
+    for pid, head, port, tail in rows:
         cwd = cwds.get(pid, os.getcwd())
-        root = os.path.realpath(os.path.join(cwd, root))
-        found[root] = (pid, port, cwd, [exe, script, port, root] + extra)
+        argv = _argv(head, port, tail, cwd)
+        if argv:
+            root = os.path.realpath(os.path.join(cwd, argv[3]))
+            found[root] = (pid, port, cwd, argv[:3] + [root] + argv[4:])
     return found
 
 

@@ -2,7 +2,7 @@
 
     python3 scripts/portaltest.py
 
-一時フォルダに質問箱を 2 つ作り、1 つだけ serve.py で起動する。ポータルを別のポートで前に動かし、
+一時フォルダに質問箱を作り、1 つだけ止めたまま、残りを serve.py で起動する。ポータルを別のポートで前に動かし、
 一覧・まだ答えていない数・止まっている質問箱・並び順の保存・通知を押したときの頼みを確認する。
 """
 import json
@@ -20,6 +20,8 @@ REPO = os.path.dirname(HERE)
 PORTAL = 52941
 SERVE = 52942
 STOPPED = 52943
+# パスに空白や日本語がある質問箱。空白が 1 つだけのパスは、空白の後ろを待ち受けの宛先と読み違えやすい
+SPACED = {"one space": 52944, "空白が  3 つ ある": 52945}
 OWNER = "claude-test"
 
 PAGE = """<!doctype html><html data-review-key="{key}"><head><title>{name} 質問箱</title></head><body>
@@ -85,21 +87,36 @@ def main():
     os.makedirs(config)
     live = make_inbox(base, "live", "inbox-live")
     dead = make_inbox(base, "dead", "inbox-dead")
+    spaced = {make_inbox(base, name, f"inbox-{port}"): port for name, port in SPACED.items()}
     with open(os.path.join(config, "servers.json"), "w", encoding="utf-8") as f:
         json.dump([{"root": live, "port": SERVE}, {"root": dead, "port": STOPPED}], f)
     env = {**os.environ, "REVIEW_INBOX_PORTAL_PORT": str(PORTAL), "REVIEW_INBOX_CONFIG_DIR": config,
            "REVIEW_INBOX_PORTAL_NO_OPEN": "1", "REVIEW_INBOX_PORTAL_ALL": "1", "REVIEW_HUB_QUIET": "1", "REVIEW_HUB_DESKTOP_NOTIFY": "0"}
+    # launchd から起動したときと同じく、言語の設定を外す
+    env = {k: v for k, v in env.items() if k != "LANG" and not k.startswith("LC_")}
     procs = []
     try:
+        # 1 つは待ち受けの宛先を付け、もう 1 つは付けない
+        for (root, port), extra in zip(spaced.items(), ([], ["127.0.0.1"])):
+            procs.append(subprocess.Popen([sys.executable, os.path.join(root, "_review", "serve.py"), str(port), root] + extra,
+                                          cwd=base, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         procs.append(subprocess.Popen([sys.executable, os.path.join(live, "_review", "serve.py"), str(SERVE), live, "127.0.0.1"],
                                       cwd=live, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         procs.append(subprocess.Popen([sys.executable, os.path.join(HERE, "portal.py"), "serve"], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        check("サーバーが起動する", wait(SERVE) and wait(PORTAL))
+        check("サーバーが起動する", all(wait(n) for n in (SERVE, PORTAL, *SPACED.values())))
 
         code, state = call("GET", "/api/state")
         pages = {p["root"]: p for p in (state or {}).get("pages", [])}
         check("2 つの質問箱が一覧に出る", code == 200 and live in pages and dead in pages, str(code))
+        check("パスに空白や日本語があって servers.json に無い質問箱も、動いていれば一覧に出る",
+              all(pages.get(root, {}).get("alive") is True and pages[root]["port"] == port for root, port in spaced.items()), str(list(pages)))
+        r = subprocess.run([sys.executable, "-c", "import json, upgrade; print(json.dumps({k: v[3] for k, v in upgrade.running().items()}))"],
+                           cwd=HERE, env=env, capture_output=True, text=True, timeout=20)
+        found = json.loads(r.stdout or "{}")
+        check("起動し直すときの引数を、パスの途中で切らずに読む",
+              all(found.get(root, [])[1:] == [os.path.join(root, "_review", "serve.py"), str(port), root] + extra
+                  for (root, port), extra in zip(spaced.items(), ([], ["127.0.0.1"]))), r.stderr or str(found))
         p = pages.get(live, {})
         check("動いている質問箱は動いている扱い", p.get("alive") is True, str(p))
         check("止まっている質問箱は止まっている扱い", pages.get(dead, {}).get("alive") is False, str(pages.get(dead)))
