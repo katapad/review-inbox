@@ -300,7 +300,7 @@ with sync_playwright() as p:
         # どの画面の案か: 見る画面の題の上に、節の見出しが出る
         sec = pg.evaluate("""id => { const s = document.querySelector('[data-review-id="'+id+'"]').closest('section, .rh-section');
             const h = s && s.querySelector(':scope > h2'); if (!h) return '';
-            const c = h.cloneNode(true); c.querySelectorAll('.rh-sec-no').forEach(x => x.remove()); return c.textContent.trim(); }""", cur)
+            const c = h.cloneNode(true); c.querySelectorAll('.rh-sec-no, .rh-shelf-slot').forEach(x => x.remove()); return c.textContent.trim(); }""", cur)
         shown = pg.evaluate("(document.querySelector('.rh-v-section')||{}).textContent || ''")
         check("見る画面に、どの画面の案か（節の見出し）が出る", sec and shown.strip() == sec, shown)
         # 4 で却下: OK と同じく次の未選択へ進む。戻って 4 をもう一度押すと外れる

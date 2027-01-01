@@ -7,6 +7,8 @@
     python3 portal.py serve     # フォアグラウンドで動かす。start がこれを呼ぶ
 
 ポータルは、左の列に質問箱をページごとに並べ、まだ答えていないカードの数を出す。押すと右にそのページを開く。
+左の列のいちばん上の「全案件」を押すと、全部の案件の作業を 1 つの表に並べる。行は scripts/tasks.py が集める。
+表からは、行を次の朝まで外すことと、話題の棚上げができる。外した行は portal.json に残す。
 Chrome のメニューの「キャスト、保存、共有」からアプリとしてインストールすると、Dock と Cmd+Tab に出る見込み。
 
 並べる質問箱は、keepalive.py が見張る一覧（~/.config/review-inbox/servers.json）と、いま動いている serve.py を合わせたもの。
@@ -19,12 +21,15 @@ Chrome のメニューの「キャスト、保存、共有」からアプリと�
 serve.py が、Chrome に同じページのタブがあれば前に出し、無ければ開く。
 """
 import argparse
+import datetime
 import glob
+import html
 import http.server
 import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -36,9 +41,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "assets"))
-from serve import OPEN_TAB, _answered, _card_info, _project_of, _write_atomic, port_open, run_info  # noqa: E402
+from serve import (OPEN_TAB, _answered, _card_info, _page_key, _project_of, _put_shelf, _shelf, _write_atomic,  # noqa: E402
+                   port_open, run_info)
 from upgrade import running  # noqa: E402
 from keepalive import temporary  # noqa: E402
+from tasks import Tasks  # noqa: E402
 
 PORT = int(os.environ.get("REVIEW_INBOX_PORTAL_PORT") or 52040)
 CONFIG = os.path.expanduser(os.environ.get("REVIEW_INBOX_CONFIG_DIR") or "~/.config/review-inbox")
@@ -49,6 +56,8 @@ LOG = os.path.expanduser("~/Library/Logs/review-inbox-portal.log")
 WEB = os.path.join(REPO, "portal")
 # 動いている serve.py を探すのは ps と lsof を呼ぶので重い。左の列は数秒ごとに読み直すので、結果を少しのあいだ使い回す
 SCAN_EVERY = 10
+# 表から外した行は、次のこの時刻に戻す。夜中に外した行が、寝ているあいだに戻るように、0 時にはしない
+MORNING = 5
 
 
 def url_of(port):
@@ -81,9 +90,11 @@ class Inboxes:
         for root, info in roots.items():
             if not info["alive"]:
                 info["alive"] = run_info(root) is not None
-        # デモとテストの質問箱は、一時フォルダに作っては消すので出さない（keepalive.py が見張らないものと同じ）
-        show_all = os.environ.get("REVIEW_INBOX_PORTAL_ALL")
-        return {r: v for r, v in roots.items() if os.path.isdir(r) and (show_all or not temporary(r))}
+        # デモとテストの質問箱は、一時フォルダに作っては消すので出さない（keepalive.py が見張らないものと同じ）。
+        # テストのポータルは、テストのフォルダの中の質問箱だけを出す。ほかの案件の質問箱には触らない
+        only = os.environ.get("REVIEW_INBOX_PORTAL_ONLY")
+        only = os.path.realpath(only) + os.sep if only else None
+        return {r: v for r, v in roots.items() if os.path.isdir(r) and (r.startswith(only) if only else not temporary(r))}
 
     def roots_now(self):
         with self.lock:
@@ -97,34 +108,170 @@ class Inboxes:
             self.at = 0.0
 
 
-def pages_of(root, info):
-    """root のすぐ下の、data-review-key のあるページ。ページごとに、まだ答えていないカードの数を数える。"""
-    out = []
-    for path in sorted(glob.glob(os.path.join(glob.escape(root), "*.html"))):
+class Agents:
+    """いま作業しているエージェントの数を、質問箱のフォルダごとに数える。Orca を使っている PC だけで動く。
+
+    エージェントの作業ツリーの中に質問箱があれば、その質問箱の作業として数える。無ければ、通知先として登録してある質問箱で数える。"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.at = 0.0
+        self.trees = None
+
+    @staticmethod
+    def command():
+        # Linux の orca は、画面読み上げの別のプログラムのことがある。Orca が環境変数で示したときだけ使う
+        given = os.environ.get("ORCA_CLI_COMMAND")
+        if given:
+            return shutil.which(given)
+        if sys.platform != "darwin":
+            return None
+        return shutil.which("orca") or shutil.which("/Applications/Orca.app/Contents/Resources/bin/orca")
+
+    def _ask(self):
+        orca = self.command()
+        if not orca:
+            return None
         try:
+            r = subprocess.run([orca, "worktree", "ps", "--json", "--limit", "500"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+            return [t for t in json.loads(r.stdout.decode("utf-8", "replace"))["result"]["worktrees"] if t.get("path")]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired):
+            return None
+
+    def _trees(self):
+        with self.lock:
+            if time.time() - self.at > SCAN_EVERY:
+                self.trees = self._ask()
+                self.at = time.time()
+            return self.trees
+
+    @staticmethod
+    def _working(tree):
+        return [a for a in tree.get("agents") or [] if a.get("state") == "working"]
+
+    def live(self):
+        """作業ツリーのフォルダ → 名前・最後に動いた時刻・作業中のエージェントがいるか。"""
+        return {os.path.realpath(t["path"]): {"name": t.get("displayName"), "at": (t.get("lastActivityAt") or 0) / 1000 or None,
+                                              "working": bool(self._working(t))} for t in self._trees() or []}
+
+    @staticmethod
+    def _registered(roots, agent):
+        ids = {str(agent.get(k)) for k in ("address", "orcaSessionId") if agent.get(k)}
+        for root in roots if ids else ():
+            for path in glob.glob(os.path.join(glob.escape(root), "_review", "feedback", "*.notify-*.json")):
+                target = load_json(path, {})
+                if isinstance(target, dict) and target.get("target") in ids:
+                    return root
+        return None
+
+    def now(self, roots):
+        """質問箱のフォルダ → 作業中のエージェントの数。分からなければ None。"""
+        trees = self._trees()
+        if trees is None:
+            return None
+        counts = {}
+        for place, agent in [(os.path.realpath(t["path"]), a) for t in trees for a in self._working(t)]:
+            # 作業ツリーが入れ子のときに二重に数えないよう、1 人は 1 つの質問箱だけに入れる
+            inside = [r for r in roots if r == place or r.startswith(place + os.sep)]
+            root = inside[0] if inside else self._registered(roots, agent)
+            if root:
+                counts[root] = counts.get(root, 0) + 1
+        return counts
+
+
+def modified(*paths):
+    """いちばん新しい更新の時刻（秒）。どれも無ければ None。"""
+    times = []
+    for path in paths:
+        try:
+            times.append(os.path.getmtime(path))
+        except OSError:
+            continue
+    return max(times) if times else None
+
+
+class Pages:
+    """質問箱のページの中身。3 秒ごとに全部の HTML を読み解くと重いので、変わったページだけを読み直す。"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.kept = {}
+
+    def read(self, path):
+        """ページの名前・キー・答えるカード。質問箱のページでなければ None。"""
+        try:
+            stat = os.stat(path)
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            with self.lock:
+                old = self.kept.get(path)
+            if old and old[0] == stamp:
+                return old[1]
             with open(path, encoding="utf-8", errors="replace") as f:
                 text = f.read()
         except OSError:
-            continue
+            return None
         m = re.search(r'data-review-key\s*=\s*"([^"]+)"', text)
-        if not m:
+        page = {"name": _project_of(text), "key": _page_key(html.unescape(m.group(1))), "cards": _card_info(text)} if m else None
+        with self.lock:
+            self.kept[path] = (stamp, page)
+        return page
+
+
+def today_done(now):
+    """今日終わったこと。時刻は UTC で残してあるので、この PC の日付に直して比べる。"""
+    today = datetime.date.today()
+    out = []
+    for row in now.get("done") or []:
+        try:
+            at = datetime.datetime.fromisoformat(str(row["at"]).replace("Z", "+00:00"))
+            if at.astimezone().date() == today:
+                out.append(str(row["text"]))
+        except (ValueError, KeyError, TypeError):
             continue
-        key = m.group(1)
-        cards = _card_info(text)
-        items = load_json(os.path.join(root, "_review", "feedback", key + ".json"), {}).get("items") or []
-        done = _answered(items)
-        left = [rid for rid in cards if rid not in done]
-        page = os.path.basename(path)
+    return out
+
+
+def pages_of(root, info, pages):
+    """root のすぐ下の、data-review-key のあるページ。まだ答えていないカードは、棚上げ中の話題とそれ以外に分ける。"""
+    out = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(root), "*.html"))):
+        page = pages.read(path)
+        if not page:
+            continue
+        key, cards = page["key"], page["cards"]
+        review_dir = os.path.join(root, "_review")
+        answers = os.path.join(review_dir, "feedback", key + ".json")
+        now_path = os.path.join(review_dir, "feedback", key + ".now.json")
+        done = _answered(load_json(answers, {}).get("items") or [])
+        waiting = [{"id": rid, "title": c.title, "kind": c.kind, "urgent": c.urgent, "topic": c.topic}
+                   for rid, c in cards.items() if rid not in done]
+        shelf = _shelf(review_dir, key)
+        held = {topic for topic, entry in shelf.items() if not entry["back"]}
+        left = [c for c in waiting if c["topic"] not in held]
+        now = load_json(now_path, {})
+        now = now if isinstance(now, dict) else {}
+        name = os.path.basename(path)
         out.append({
-            "id": f"{root}/{page}",
-            "name": _project_of(text),
+            "id": f"{root}/{name}",
+            "name": page["name"],
             "root": root,
-            "page": page,
-            "url": url_of(info["port"]) + page,
+            "page": name,
+            "url": url_of(info["port"]) + name,
             "port": info["port"],
             "alive": info["alive"],
             "left": len(left),
-            "urgent": sum(1 for rid in left if cards[rid][1]),
+            "urgent": sum(1 for c in left if c["urgent"]),
+            "cards": left,
+            "shelf": [{"topic": topic, "reason": entry.get("reason") or "", "until": entry.get("until"),
+                       "cards": [c for c in waiting if c["topic"] == topic]}
+                      for topic, entry in shelf.items() if topic in held],
+            # 戻す日が来て戻った話題。見たあとで消せるよう、自分で戻した話題とは分ける
+            "returned": [topic for topic, entry in shelf.items()
+                         if entry["due"] and any(c["topic"] == topic for c in left)],
+            "now": {"text": str(now.get("text") or ""), "at": now.get("at"),
+                    "stuck": [str(t) for t in now.get("stuck") or []],
+                    "stuckAt": now["stuckAt"] if isinstance(now.get("stuckAt"), dict) else {}, "done": today_done(now)},
+            "updated": modified(path, answers, now_path),
         })
     return out
 
@@ -180,9 +327,36 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml"}
 
 
+def next_morning():
+    now = datetime.datetime.now().astimezone()
+    at = now.replace(hour=MORNING, minute=0, second=0, microsecond=0)
+    return at if at > now else at + datetime.timedelta(days=1)
+
+
+def away_now(state):
+    """表から外してある行 → 戻す時刻。戻す時刻を過ぎた行は入れない。"""
+    now = datetime.datetime.now().astimezone().isoformat()
+    away = state.get("away")
+    return {k: v for k, v in away.items() if isinstance(v, str) and v > now} if isinstance(away, dict) else {}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     inboxes = Inboxes()
     focus = Focus()
+    agents = Agents()
+    pages = Pages()
+    tasks = Tasks(CONFIG)
+    state_lock = threading.Lock()  # portal.json は、並び順と外した行が別々に書き換える
+
+    def _pages(self):
+        pages = [page for root, info in self.inboxes.roots_now().items() for page in pages_of(root, info, self.pages)]
+        working = self.agents.now(sorted({p["root"] for p in pages}))
+        counted = set()
+        for p in pages:
+            # 1 つのフォルダにページが 2 つ以上あるときは、最初のページにだけ付ける
+            p["working"] = None if working is None else 0 if p["root"] in counted else working.get(p["root"], 0)
+            counted.add(p["root"])
+        return pages
 
     def log_message(self, fmt, *args):
         pass
@@ -213,12 +387,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(403, b"forbidden", "text/plain")
         path = urlsplit(self.path).path
         if path == "/api/state":
-            pages = []
-            for root, info in self.inboxes.roots_now().items():
-                pages.extend(pages_of(root, info))
-            state = load_json(STATE, {})
-            return self._json(200, {"pages": pages, "order": state.get("order") or [],
+            return self._json(200, {"pages": self._pages(), "order": load_json(STATE, {}).get("order") or [],
                                     "focus": self.focus.state()})
+        if path == "/api/tasks":
+            return self._json(200, self.tasks.now(self._pages(), self.agents.live(), away_now(load_json(STATE, {}))))
         if path == "/api/ping":
             return self._json(200, {"ok": True, "app": "review-inbox-portal"})
         if path == "/theme.css":
@@ -235,20 +407,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             self._send(200, f.read(), TYPES[ext])
 
-    def do_PUT(self):
-        if not self._local():
-            return self._send(403, b"forbidden", "text/plain")
-        if urlsplit(self.path).path != "/api/order":
-            return self._json(404, {"error": "not found"})
+    def _order(self):
         body = self._body()
         order = body.get("order") if isinstance(body, dict) else None
         if not isinstance(order, list) or not all(isinstance(x, str) for x in order):
             return self._json(400, {"error": "order must be a list of strings"})
-        state = load_json(STATE, {})
-        state["order"] = order[:500]
-        os.makedirs(CONFIG, exist_ok=True)
-        _write_atomic(STATE, json.dumps(state, ensure_ascii=False, indent=2))
+        self._keep(lambda state: {**state, "order": order[:500]})
         return self._json(200, {"ok": True})
+
+    def _keep(self, change):
+        with self.state_lock:
+            state = change(load_json(STATE, {}))
+            os.makedirs(CONFIG, exist_ok=True)
+            _write_atomic(STATE, json.dumps(state, ensure_ascii=False, indent=2))
+
+    def _away(self):
+        """表の行を、次の朝まで外す。on が false なら戻す。棚上げと違い、担当のエージェントには伝えない。"""
+        body = self._body()
+        ids = body.get("ids") if isinstance(body, dict) else None
+        if not isinstance(ids, list) or not ids or not all(isinstance(x, str) for x in ids) or not isinstance(body.get("on"), bool):
+            return self._json(400, {"error": "ids must be a list of strings, and on must be true or false"})
+        until = next_morning().isoformat(timespec="seconds")
+
+        def change(state):
+            away = {k: v for k, v in away_now(state).items() if k not in ids}
+            return {**state, "away": {**away, **dict.fromkeys(ids, until)} if body["on"] else away}
+
+        self._keep(change)
+        return self._json(200, {"ok": True, "until": until if body["on"] else None})
+
+    def _shelf(self):
+        """「全案件」の表からの棚上げ。質問箱のサーバーが止まっていてもできるよう、質問箱のファイルに直接書く。"""
+        body = self._body()
+        body = body if isinstance(body, dict) else {}
+        page = next((p for p in self._pages() if p["id"] == body.get("id")), None)
+        if not page:
+            return self._json(400, {"error": "no such inbox"})
+        key = self.pages.read(os.path.join(page["root"], page["page"]))["key"]
+        try:
+            _put_shelf(os.path.join(page["root"], "_review"), key, body)
+        except ValueError as e:
+            return self._json(400, {"error": str(e)})
+        except OSError as e:
+            return self._json(500, {"error": str(e)})
+        return self._json(200, {"ok": True})
+
+    def do_PUT(self):
+        if not self._local():
+            return self._send(403, b"forbidden", "text/plain")
+        path = urlsplit(self.path).path
+        if path == "/api/shelf":
+            return self._shelf()
+        if path == "/api/away":
+            return self._away()
+        if path == "/api/order":
+            return self._order()
+        return self._json(404, {"error": "not found"})
 
     def do_POST(self):
         if not self._local():

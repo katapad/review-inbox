@@ -2,6 +2,7 @@
 
 使い方: python3 cardchecktest.py
 """
+import datetime
 import json
 import os
 import subprocess
@@ -90,5 +91,21 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, HOOK], input=event, capture_output=True, text=True)
     ok.append(r.returncode == 0 and not r.stderr)
     print(("OK  " if ok[-1] else "NG  ") + "hook: 質問箱のページでないファイルでは何もしない")
+    # 棚上げ中の話題に足したカードと、「いま何をしているか」の文が古いことは、注意だけを出す
+    topic = '<section class="rh-section"><h2>【配達】配達を始めるか</h2>' + card.format("open") + "</section>"
+    with open(page, "w", encoding="utf-8") as f:
+        f.write('<html data-review-key="k" data-review-mode="inbox"><body>' + topic + "</body></html>")
+    feedback = os.path.join(tmp, "_review", "feedback")
+    for name, shelf, now, words, silent in (
+            ("文がまだ無ければ注意", {}, None, ["まだありません"], ["棚上げ中"]),
+            ("文が古ければ注意", {}, {"text": "文面を作っている", "at": "2026-01-01T00:00:00.000Z"}, ["古くなっています"], []),
+            ("棚上げ中の話題に足すと注意", {"配達": {"reason": "試食会を先にするため", "at": "2026-01-01T00:00:00.000Z"}},
+             {"text": "文面を作っている", "at": datetime.datetime.now(datetime.timezone.utc).isoformat()}, ["棚上げ中", "試食会を先にするため"], ["いま何をしているか"])):
+        for suffix, doc in (("shelf", {"topics": shelf}), ("now", now or {})):
+            with open(os.path.join(feedback, f"k.{suffix}.json"), "w", encoding="utf-8") as f:
+                json.dump(doc, f, ensure_ascii=False)
+        r = subprocess.run([sys.executable, CHECK, page, "--id", "open"], capture_output=True, text=True)
+        ok.append(r.returncode == 0 and all(w in r.stdout for w in words) and not any(w in r.stdout for w in silent))
+        print(("OK  " if ok[-1] else "NG  ") + name + ("" if ok[-1] else " — " + (r.stdout + r.stderr).strip()[:300]))
 print(f"{sum(ok)} / {len(ok)} 通過")
 sys.exit(0 if all(ok) else 1)

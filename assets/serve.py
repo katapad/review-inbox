@@ -15,6 +15,9 @@ API（<dir> は配信する中の _review フォルダの場所。ふつうは <
     DELETE <dir>/api/feedback?key=K    → 消す（selftest の後片付け用）
     PUT    <dir>/api/tidy?key=K        → 本文 {"page": "/index.html"}。保存で答え済みのカードを、ページの下の
                                          「片付けたカード」へ移してページを書き換える（前の版は .bak-<日時>）
+    GET    <dir>/api/shelf?key=K       → {"topics": [...]}。棚上げした話題と、棚上げから戻った話題
+    PUT    <dir>/api/shelf?key=K       → 本文 {"topic", "reason", "until"} で話題を棚上げする。until は戻す日（YYYY-MM-DD）か null。
+                                         {"topic", "back": true} なら、いますぐ戻す。<dir>/feedback/K.shelf.json に残す
     GET    <dir>/api/status?key=K      → 持ち主ごとの 通知・既読・見張り・着手 の記録（読むだけ）
 
 知らせ（push）: エージェントが scripts/notify.py で <dir>/feedback/K.notify-<持ち主>.json に知らせ先を
@@ -27,6 +30,7 @@ REVIEW_HUB_PUSH_DELAY 秒（既定 3）待って 1 回だけ、決まった一�
 key は英数字・- ・_ だけ（1〜100 文字）。ページの JS は自分の review-hub.js と同じフォルダの api/ を呼ぶので、
 <root>/_review/ でも <root>/hub/_review/ でも、その隣の feedback/ に入る。
 """
+import collections
 import contextlib
 import datetime
 import functools
@@ -55,7 +59,7 @@ except ImportError:  # Windows
     fcntl = None
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
-API_RE = re.compile(r"^((?:/[^/]+)*)/_review/api/(ping|feedback|replies|status|tidy|push)$")
+API_RE = re.compile(r"^((?:/[^/]+)*)/_review/api/(ping|feedback|replies|status|tidy|push|shelf)$")
 # Range の頼みのうち、1 つの範囲だけのもの。複数の範囲を頼まれたときは、ファイルを丸ごと返す
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 MAX_BODY = 2 * 1024 * 1024
@@ -112,8 +116,12 @@ def _save(path, doc):
     _write_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
 
 
+def _iso(when):
+    return when.astimezone(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def _now_iso():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return _iso(datetime.datetime.now(datetime.timezone.utc))
 
 
 def _notify_files(folder, key):
@@ -319,7 +327,9 @@ def _push(review_dir, key, force=False):
         except OSError:
             quiet = 0.0
         replies = _load(os.path.join(folder, key + ".replies.json"))
+        shelf = _shelf(review_dir, key)
         for owner, filename in _notify_files(folder, key).items():
+            news = _shelf_news(shelf, owner)
             record_path = os.path.join(folder, key + ".push-" + owner + ".json")
             record = _load(record_path)
             tried = record.get("tried") if isinstance(record.get("tried"), dict) else {}
@@ -327,8 +337,10 @@ def _push(review_dir, key, force=False):
             seen = _load(os.path.join(folder, key + ".seen-" + owner + ".json")).get("items") or {}
             seen = seen if isinstance(seen, dict) else {}
             # fresh: まだ試していない版。stale: 試したが届かず、まだ読まれても変わってもいない版
-            fresh = _pending(items, owner, tried, seen, replies)
-            stale = {rid: v for rid, v in _pending(items, owner, sent, seen, replies).items() if rid not in fresh}
+            # 棚上げした・戻したことも、答えと同じ通知で担当に伝える
+            fresh = {**_pending(items, owner, tried, seen, replies), **_unsent(news, tried, seen)}
+            stale = {rid: v for rid, v in {**_pending(items, owner, sent, seen, replies), **_unsent(news, sent, seen)}.items()
+                     if rid not in fresh}
             retry_at = record.get("retryAt")
             due = bool(stale) and isinstance(retry_at, (int, float)) and time.time() >= retry_at
             # 送り直しの時刻が来ていれば、届かなかった版も、もう一度送る
@@ -458,6 +470,7 @@ def _sweep_pushes(root, port, host=""):
             _schedule_push(review_dir, key, 0.1, keep=True)
             try:
                 _alert_unread(root, port, host, review_dir, key)
+                _alert_back(root, port, host, review_dir, key)
             except Exception as e:  # 1 つの質問箱の失敗で、ほかの質問箱の確認を止めない
                 _log(f"unread alert for {key} failed: {e}")
 
@@ -473,6 +486,13 @@ def _page_of(review_dir, key):
         if m and _page_key(html.unescape(m.group(1))) == key:
             return path
     return None
+
+
+def _page_url(root, port, host, page):
+    """ページの HTML ファイルを開く URL。"""
+    rel = os.path.relpath(page, root).replace(os.sep, "/")
+    # 名前に # や ? があっても、そのページを開くように
+    return _local_url(host, port) + ("" if rel == "index.html" else quote(rel))
 
 
 def _alert_unread(root, port, host, review_dir, key):
@@ -500,8 +520,7 @@ def _alert_unread(root, port, host, review_dir, key):
         if page:
             with open(page, encoding="utf-8", errors="replace") as f:
                 project = _project_of(f.read())
-            rel = os.path.relpath(page, root).replace(os.sep, "/")
-            url += "" if rel == "index.html" else quote(rel)
+            url = _page_url(root, port, host, page)
         # 端末の名前は区切りが分かるよう「」で囲む
         if str(target.get("label") or "").strip():
             chat = f"「{where}」のチャット"
@@ -658,6 +677,11 @@ TIDY_MARK = "<!-- review-inbox: 片付けたカードはこの上に足す -->"
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
+def _plain(markup):
+    """タグを除いた文。空白は 1 つにまとめる。"""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", markup))).strip()
+
+
 class _Cards(html.parser.HTMLParser):
     """data-review-id の付いた要素の、ページの文の中での始まりと終わりを集める。"""
 
@@ -665,10 +689,12 @@ class _Cards(html.parser.HTMLParser):
         super().__init__(convert_charrefs=False)
         self.text = text
         self.lines = [0] + [i + 1 for i, ch in enumerate(text) if ch == "\n"]
-        self.stack = []  # (タグ, 始まり, id, 過去の案の中か, 自分か上が過去の案か, 自分か上が片付けたカードの箱か)
+        # (タグ, 始まり, id, 過去の案の中か, 自分か上が過去の案か, 自分か上が片付けたカードの箱か, いちばん内側の節, data-review-topic)
+        self.stack = []
         self.cards = {}  # id → (始まり, 終わり, 過去の案の中か)
         self.tidied = []  # 片付けたカードの箱（data-review-tidied）の中にあるカードの id
         self.attrs = {}  # id → 開きタグの属性
+        self.places = {}  # id → (いちばん内側の節, data-review-topic)
         self.key = None
 
     def _offset(self):
@@ -683,23 +709,39 @@ class _Cards(html.parser.HTMLParser):
             return
         inside = bool(self.stack and self.stack[-1][4])
         tidied = bool(self.stack and self.stack[-1][5])
+        section, topic = self.stack[-1][6:] if self.stack else (None, "")
+        if tag == "section" or "rh-section" in (a.get("class") or "").split():
+            section = {"at": self._offset(), "title": None}
+        topic = (a.get("data-review-topic") or "").strip() or topic
         if a.get("data-review-id"):
+            self.places.setdefault(a["data-review-id"], (section, topic))
             self.attrs.setdefault(a["data-review-id"], a)
             if tidied:
                 self.tidied.append(a["data-review-id"])
         self.stack.append((tag, self._offset(), a.get("data-review-id"), inside, inside or "data-review-past" in a,
-                           tidied or "data-review-tidied" in a))
+                           tidied or "data-review-tidied" in a, section, topic))
 
     def handle_endtag(self, tag):
         start = self._offset()
         end = self.text.find(">", start) + 1
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
-                _, begin, rid, inside, _, _ = self.stack[i]
+                _, begin, rid, inside, _, _, section, _ = self.stack[i]
+                # 節のすぐ下の最初の見出しを、節の題にする（review-hub.js と同じ）
+                if tag in ("h1", "h2") and section and section["title"] is None and i and self.stack[i - 1][1] == section["at"]:
+                    section["title"] = _plain(self.text[self.text.find(">", begin) + 1:start])
                 del self.stack[i:]
                 if rid and rid not in self.cards and end > 0:
                     self.cards[rid] = (begin, end, inside)
                 return
+
+    def topic(self, rid):
+        """カードの話題。data-review-topic があればその名前、無ければ節の見出しの【】の中（【】が無ければ見出しの全部）。
+        review-hub.js の topicOf と同じ決め方にする。節の外のカードは空。"""
+        section, topic = self.places.get(rid, (None, ""))
+        title = (section or {}).get("title") or ""
+        m = re.search(r"【([^】]+)】", title)
+        return topic or (m.group(1).strip() if m else title)
 
     @classmethod
     def of(cls, text):
@@ -741,18 +783,132 @@ on run argv
 end run
 """
 
+Card = collections.namedtuple("Card", "title urgent kind topic owner")
+
+
 def _card_info(text):
-    """ページの答えるカード（過去の案・報告だけを除く）の id → (題, 急ぎか)。"""
+    """ページの答えるカード（過去の案・報告だけを除く）の id → Card。"""
     cards = _Cards.of(text)
     out = {}
     for rid, (b, e, inside) in cards.cards.items():
         attrs = cards.attrs.get(rid, {})
-        if inside or (attrs.get("data-review-kind") or "").strip().lower() == "report":
+        kind = (attrs.get("data-review-kind") or "").strip().lower() or "look"
+        if inside or kind == "report":
             continue
         h = re.search(r"<h[1-4][^>]*>(.*?)</h[1-4]>", text[b:e], re.S | re.I)
-        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", h.group(1))).strip() if h else rid
-        out[rid] = (html.unescape(title), "data-review-urgent" in attrs)
+        out[rid] = Card(_plain(h.group(1)) if h else rid, "data-review-urgent" in attrs, kind, cards.topic(rid),
+                        attrs.get("data-review-owner") or "")
     return out
+
+
+# ---- 棚上げ: 話題ごとに、まだ答えていない数・通知・期限から外し、戻す日が来たら戻す ----
+# カードもページの HTML も書き換えない。棚上げした話題の名前・理由・戻す日を <キー>.shelf.json に持つ
+SHELF_NEWS = "shelf:"  # 担当への通知の記録（push と seen の items）で、カードの ID と区別するための頭の文字
+
+
+def _shelf_path(review_dir, key):
+    return os.path.join(review_dir, "feedback", key + ".shelf.json")
+
+
+def _shelf(review_dir, key):
+    """棚上げしたことのある話題の名前 → {reason, until, at, owners, back, due}。back は戻った時刻で、棚上げ中なら空。
+    戻す日が来た話題は、ファイルを書き換えなくても、その日の 0 時に戻ったものとして返す。このときだけ due が True になる。"""
+    topics = _load(_shelf_path(review_dir, key)).get("topics")
+    out = {}
+    for topic, entry in (topics.items() if isinstance(topics, dict) else ()):
+        if not isinstance(entry, dict):
+            continue
+        back, due = str(entry.get("back") or ""), False
+        if not back and entry.get("until"):
+            try:
+                day = datetime.datetime.combine(datetime.date.fromisoformat(str(entry["until"])), datetime.time())
+            except ValueError:
+                day = None
+            if day and day <= datetime.datetime.now():
+                back, due = _iso(day), True
+        out[topic] = {**entry, "back": back, "due": due}
+    return out
+
+
+def _shelved(review_dir, key):
+    """いま棚上げ中の話題。"""
+    return {topic: entry for topic, entry in _shelf(review_dir, key).items() if not entry["back"]}
+
+
+def _shelf_list(review_dir, key):
+    """ページとポータルに返す形。担当の ID は要らないので出さない。"""
+    return [{"topic": topic, **{k: entry.get(k) for k in ("reason", "until", "at", "back")}}
+            for topic, entry in _shelf(review_dir, key).items()]
+
+
+def _put_shelf(review_dir, key, body):
+    """話題を棚上げする。body に back があれば、いますぐ戻す。入力が正しくなければ ValueError。ポータルも使う。"""
+    topic, reason, until = body.get("topic"), body.get("reason"), body.get("until")
+    if not isinstance(topic, str) or not topic.strip() or len(topic) > 300:
+        raise ValueError("topic is required")
+    with page_lock(os.path.join(os.path.dirname(review_dir), "index.html")):
+        doc = _load(_shelf_path(review_dir, key))
+        topics = doc["topics"] if isinstance(doc.get("topics"), dict) else {}
+        if body.get("back"):
+            if topic not in topics:
+                raise ValueError("no such topic on the shelf")
+            # 戻した話題も消さずに残す。棚上げのあいだに過ぎた期限で、担当が勝手に進めないよう deadlines.py が見る
+            # 日付で戻った話題は、戻った時刻を変えない。変えると、担当に同じ通知がもう一度届く
+            topics[topic] = {**topics[topic], "back": _shelf(review_dir, key)[topic]["back"] or _now_iso()}
+        else:
+            if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+                raise ValueError("reason is required")
+            if until is not None:
+                if not isinstance(until, str) or datetime.date.fromisoformat(until) <= datetime.date.today():
+                    raise ValueError("until must be a date after today")
+                until = datetime.date.fromisoformat(until).isoformat()
+            page = _page_of(review_dir, key)
+            cards = []
+            if page:
+                with open(page, encoding="utf-8", errors="replace") as f:
+                    cards = [c for c in _card_info(f.read()).values() if c.topic == topic]
+            if not cards:
+                raise ValueError("no cards in this topic")
+            topics[topic] = {"reason": reason.strip(), "until": until, "at": _now_iso(),
+                             "owners": sorted({c.owner for c in cards if c.owner})}
+        os.makedirs(os.path.join(review_dir, "feedback"), exist_ok=True)
+        _save(_shelf_path(review_dir, key), {"topics": topics})
+
+
+def _shelf_news(shelf, owner):
+    """担当に伝える棚上げの変化。棚上げした時刻か戻った時刻を、答えの時刻と同じように扱う。"""
+    return {SHELF_NEWS + topic: entry["back"] or str(entry.get("at") or "")
+            for topic, entry in shelf.items() if owner in (entry.get("owners") or [])}
+
+
+def _unsent(news, done, seen):
+    """棚上げの変化のうち、まだ送っても担当が読んでもいないもの。"""
+    return {k: v for k, v in news.items() if v > str(done.get(k) or "") and v > str(seen.get(k) or "")}
+
+
+def _alert_back(root, port, host, review_dir, key):
+    """戻す日が来た話題を、Mac の通知で依頼者に 1 回だけ伝える。自分で戻した話題では出さない。"""
+    if os.environ.get("REVIEW_HUB_DESKTOP_NOTIFY", "1") == "0":
+        return
+    path = _shelf_path(review_dir, key)
+    due = [t for t, e in _shelf(review_dir, key).items() if e["due"] and not e.get("told")]
+    page = due and _page_of(review_dir, key)
+    if not page:
+        return
+    with open(page, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    done = _answered(_load(os.path.join(review_dir, "feedback", key + ".json")).get("items") or [])
+    left = {t: sum(1 for rid, c in _card_info(text).items() if c.topic == t and rid not in done) for t in due}
+    with page_lock(page):
+        doc = _load(path)
+        for t in due:
+            if isinstance(doc.get("topics"), dict) and t in doc["topics"]:
+                doc["topics"][t]["told"] = True
+        _save(path, doc)
+    for t in due:
+        if left[t]:
+            _desktop_notify(f"{_project_of(text)}｜棚上げしていた「{t}」が戻りました",
+                            f"まだ答えていないカードが {left[t]} 件あります", _page_url(root, port, host, page), False)
 
 
 def _project_of(text):
@@ -836,7 +992,8 @@ def _watch_pages(root, port, host=""):
                 added = [rid for rid in cards if rid not in known.get(path, ()) and rid not in fresh.get(path, {}).get("ids", {})]
                 if added:
                     slot = fresh.setdefault(path, {"ids": {}})
-                    slot.update({"at": time.time(), "project": _project_of(text)})
+                    slot.update({"at": time.time(), "project": _project_of(text),
+                                 "key": _page_key(_Cards.of(text).key or "/" + os.path.basename(path))})
                     slot["ids"].update({rid: cards[rid] for rid in added})
             known[path] = set(cards)
 
@@ -851,15 +1008,14 @@ def _watch_pages(root, port, host=""):
             if time.time() - slot["at"] < settle:
                 continue
             del fresh[path]
-            # 待っているあいだに取り消したカードは数えない
-            items = [v for rid, v in slot["ids"].items() if rid in known.get(path, ())]
+            # 待っているあいだに取り消したカードと、棚上げ中の話題のカードは数えない
+            shelved = _shelved(os.path.join(root, "_review"), slot["key"])
+            items = [v for rid, v in slot["ids"].items() if rid in known.get(path, ()) and v.topic not in shelved]
             if not items:
                 continue
-            page = os.path.relpath(path, root).replace(os.sep, "/")
-            # 名前に # や ? があっても、そのページを開くように
-            url = _local_url(host, port) + ("" if page == "index.html" else quote(page))
+            url = _page_url(root, port, host, path)
             more = f"、ほか {len(items) - 1} 件" if len(items) > 1 else ""
-            _desktop_notify(f"{slot['project']}｜質問箱にカードが {len(items)} 件増えました", items[0][0] + more, url, any(u for _, u in items))
+            _desktop_notify(f"{slot['project']}｜質問箱にカードが {len(items)} 件増えました", items[0].title + more, url, any(c.urgent for c in items))
 
 
 def _page_key(raw):
@@ -1128,7 +1284,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with push_timers_lock:
                 due = push_hold.get((review_dir, key))
             # 保存が止まるのを待っている通知を、いつ送るか（ミリ秒）。待っていなければ null
-            self._json(200, {"owners": owners, "pushAt": int(due * 1000) if due and due > time.time() else None})
+            self._json(200, {"owners": owners, "shelf": _shelf_list(review_dir, key), "pushAt": int(due * 1000) if due and due > time.time() else None})
             return True
         if name == "replies":
             # 質問箱の「聞きたい」への エージェントの答え。エージェントが scripts/reply.py で書き、ページは読むだけ
@@ -1144,6 +1300,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return True
             _push_now(review_dir, key)
             self._json(202, {"ok": True})
+            return True
+        if name == "shelf":
+            if method == "PUT":
+                body = self._json_body(8192)
+                if body is None:
+                    return True
+                try:
+                    with write_lock:
+                        _put_shelf(review_dir, key, body)
+                except ValueError as e:
+                    self._json(400, {"error": str(e)})
+                    return True
+                except OSError as e:
+                    self._json(500, {"error": str(e)})
+                    return True
+                _schedule_push(review_dir, key)
+            elif method != "GET":
+                self._json(405, {"error": "method not allowed"})
+                return True
+            self._json(200, {"topics": _shelf_list(review_dir, key)})
             return True
         if name == "tidy":
             if method != "PUT":

@@ -776,3 +776,35 @@ body.rh-only .rh-empty{display:none!important}
   .rh-pj-mark{width:28px;height:28px;border-radius:7px;font-size:12px}
   .rh-pj-text{display:none}
 }
+
+/* ---- 棚上げ: 見出しの右のボタン・ページの下の「棚上げ中」・理由と戻す時期を書く窓 ---- */
+.rh-shelved{display:none!important}
+.rh-pgroup[hidden],.rh-seg[hidden]{display:none}
+.rh-shelf-btn{height:28px;margin-left:12px;padding:0 12px;font-size:12px;letter-spacing:0;vertical-align:middle}
+.rh-shelf-jump{padding:6px 0 0;border:0;background:none;color:var(--rh-sub);font:inherit;font-size:13px;white-space:nowrap;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.rh-shelf-jump[hidden]{display:none}
+.rh-shelf-jump:hover{color:var(--rh-ink)}
+.rh-shelf{max-width:var(--rh-page-max);margin:0 auto 56px;padding-inline:var(--rh-gutter);color:var(--rh-ink);outline:none}
+.rh-shelf[hidden]{display:none}
+.rh-shelf>h2{margin:0 0 12px;font-size:18px}
+.rh-shelf-item{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:16px 20px;border-radius:var(--rh-radius-lg);background:var(--rh-card)}
+.rh-shelf-item+.rh-shelf-item{margin-top:10px}
+.rh-shelf-text{flex:1 1 320px;min-width:0;overflow-wrap:anywhere}
+.rh-shelf-topic{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin:0;color:var(--rh-sub);font-size:13px}
+.rh-shelf-topic b{color:var(--rh-ink);font-size:16px}
+.rh-shelf-reason{margin:6px 0 0;font-size:14px}
+.rh-shelf-acts{display:flex;flex-wrap:wrap;gap:10px}
+.rh-shelf-dialog{width:min(480px,calc(100vw - 32px));padding:24px;border:0;border-radius:var(--rh-radius-lg);background:var(--rh-card);color:var(--rh-ink);box-shadow:var(--rh-shadow-lg)}
+.rh-shelf-dialog::backdrop{background:rgba(0,0,0,.5)}
+.rh-shelf-dialog form{display:grid;gap:18px}
+.rh-shelf-dialog h2{margin:0;font-size:19px;line-height:1.4;overflow-wrap:anywhere}
+.rh-shelf-effect{margin:0;color:var(--rh-sub);font-size:14px}
+.rh-shelf-field{display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0;font-size:14px;font-weight:var(--rh-weight-bold)}
+.rh-shelf-field legend{margin-bottom:8px;padding:0}
+.rh-shelf-when,.rh-shelf-when label{display:flex;align-items:center;gap:8px;min-height:36px;font-weight:400}
+.rh-shelf-field :is(textarea,input[type=date]){padding:8px 10px;border:1px solid var(--rh-line);border-radius:var(--rh-radius-md);background:var(--rh-field);color:var(--rh-ink);font:inherit;font-weight:400}
+.rh-shelf-field textarea{width:100%;resize:vertical;line-height:1.6}
+.rh-shelf-field input[type=date]:disabled{opacity:.4}
+.rh-shelf-dialog .rh-shelf-acts{justify-content:flex-end}
+.rh-btn.rh-shelf-go,.rh-btn.rh-shelf-go:hover{background:var(--rh-primary-bg);color:var(--rh-primary-ink);box-shadow:none}
+.rh-btn.rh-shelf-go:hover{opacity:.88}

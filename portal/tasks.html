@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全案件</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tasks.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 class="brand"><i></i>全案件</h1>
+    <p class="stamp" id="stamp" role="status"></p>
+    <button type="button" class="tool find" id="find" aria-haspopup="dialog" aria-keyshortcuts="Meta+K /">作業を探す<span class="kbds"><kbd>⌘K</kbd></span></button>
+    <button type="button" class="tool hov" id="hov" role="switch" aria-checked="true" title="オンにすると、作業にマウスを重ねるだけで、右に詳細が出ます">マウスを重ねて詳細を表示<span class="sw"></span></button>
+    <button type="button" class="tool keys" id="keys" aria-haspopup="dialog" aria-keyshortcuts="?">キー操作の一覧<span class="kbds"><kbd>?</kbd></span></button>
+  </header>
+
+  <nav class="flt" id="flt" aria-label="作業を絞り込む"></nav>
+  <section class="kpis row12" id="kpis" aria-label="状態ごとの件数。押すと、その状態の作業の表示と非表示を切り替えます"></section>
+
+  <div class="body row12">
+    <section class="chart" aria-label="最後の更新が古い順に並べた作業">
+      <div class="chart-h"><h2>最後の更新からの日数</h2><small>左にあるほど、日がたっています。質問箱のカードは、入った日から数えます</small></div>
+      <div class="plot" id="plot"></div>
+    </section>
+    <section class="vt" id="vt" aria-label="最後の更新が古い順に並べた作業"></section>
+    <aside class="pane" id="pane" aria-label="選んだ作業の詳細"></aside>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="cmdbar" id="cmdbar" role="region" aria-label="選んだ作業をまとめて扱う">
+  <div class="cb-row"><span class="cb-n"><b id="cbN">0</b> 件を選んでいます</span>
+    <button type="button" class="cb-b p" data-away-many>明日まで外す</button><span class="cb-sep"></span>
+    <button type="button" class="cb-b" data-copy>コピー</button>
+    <button type="button" class="cb-b" data-clear>選択をやめる<span class="kbds"><kbd>Esc</kbd></span></button></div>
+</div>
+<p class="toast" id="toast" role="status" hidden></p>
+
+<div class="cmd" id="cmd" role="dialog" aria-modal="true" aria-label="作業を探す"><div class="cmd-box">
+  <input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdlist" aria-autocomplete="list" placeholder="作業・案件の名前、Issue の番号で探す" autocomplete="off" spellcheck="false">
+  <ul id="cmdlist" role="listbox" aria-label="見つかった作業"></ul>
+  <div class="cmd-f"><span><kbd>↑</kbd><kbd>↓</kbd> 選ぶ</span><span><kbd>Enter</kbd> 詳細を表示</span><span><kbd>Esc</kbd> 閉じる</span></div>
+</div></div>
+
+<div class="help" id="help" role="dialog" aria-modal="true" aria-label="キー操作の一覧"><div tabindex="-1">
+  <h2>キー操作の一覧<small>Esc で閉じる</small></h2>
+  <dl>
+    <dt><kbd>1</kbd>〜<kbd>5</kbd></dt><dd>上の絞り込みを切り替える</dd>
+    <dt><kbd>J</kbd><kbd>K</kbd></dt><dd>次・前の作業に移る</dd>
+    <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>同じ状態の、1 つ古い・新しい作業に移る</dd>
+    <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>上・下の状態の、日数が近い作業に移る</dd>
+    <dt><kbd>Home</kbd><kbd>End</kbd></dt><dd>最初・最後の作業に移る</dd>
+    <dt><kbd>Enter</kbd></dt><dd>質問箱のカードか、GitHub を開く</dd>
+    <dt><kbd>⌘0</kbd></dt><dd>質問箱からこの表に戻る</dd>
+    <dt><kbd>Z</kbd></dt><dd>明日まで外す。外した作業では、戻す</dd>
+    <dt><kbd>⇧Z</kbd></dt><dd>質問箱の話題を棚上げする</dd>
+    <dt><kbd>X</kbd></dt><dd>まとめて扱う作業を選ぶ。もう一度押すと選択をやめる。⌘ を押しながらのクリックと、空いた所のドラッグでも選べる</dd>
+    <dt><kbd>⌘K</kbd><kbd>/</kbd></dt><dd>作業を探す</dd>
+    <dt><kbd>?</kbd></dt><dd>この一覧を開く・閉じる</dd>
+  </dl>
+</div></div>
+
+<dialog class="shelve" id="shelve" aria-labelledby="shelve-title"></dialog>
+<script src="looks.js"></script>
+<script src="tasks.js"></script>
+</body>
+</html>

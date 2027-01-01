@@ -1,8 +1,10 @@
-// 全部の質問箱をまとめるページ。左の列に質問箱を並べ、押した質問箱を右に開く。
+// 全部の質問箱をまとめるページ。左の列に質問箱を並べ、押した質問箱を右に開く。「全案件」の表は tasks.html を同じように右に開く。
 // 一覧と、通知を押したときに開く質問箱は、portal.py の /api/state から 3 秒ごとに読む
 (function () {
   'use strict';
   var EVERY = 3000;
+  var HOME = 'home'; // 「全案件」の表。質問箱の ID はファイルのパスなので、重ならない
+  var looks = window.PortalLooks;
   var FRESH = 20;
   var list = document.querySelector('.pt-list');
   var main = document.querySelector('.pt-main');
@@ -10,31 +12,18 @@
   var pick = document.querySelector('.pt-pick');
   var empty = document.querySelector('.pt-empty');
   var totalEl = document.querySelector('.pt-total');
+  var homeBtn = document.querySelector('.pt-home');
+  var table = document.querySelector('.pt-table');
   var pages = [];
   var order = [];
   var current = load('current');
   var frames = {};
+  var wanted = {}; // 質問箱ごとの、次に開く URL。サーバーが止まっているあいだは取っておく
   var lastFocus = null;
   var dragId = null;
 
   function load(k) { try { return localStorage.getItem('portal-' + k); } catch (e) { return null; } }
   function store(k, v) { try { localStorage.setItem('portal-' + k, v); } catch (e) { /* 残せなくても動く */ } }
-
-  // 質問箱のページの review-hub.js と同じ決め方で、名前から頭文字と色を作る
-  function initialsOf(name) {
-    return Array.from(name.replace(/[\s　\-_.・:：/]+/g, '')).slice(0, 2).join('').toUpperCase() || '?';
-  }
-  function colorOf(name) {
-    var x = 0x811c9dc5;
-    Array.from(name).forEach(function (c) { x = Math.imul(x ^ c.codePointAt(0), 0x01000193) >>> 0; });
-    var h = x % 360, s = 0.55, l = 0.42;
-    var f = function (n) {
-      var k = (n + h / 30) % 12;
-      var v = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-      return ('0' + Math.round(v * 255).toString(16)).slice(-2);
-    };
-    return '#' + f(0) + f(8) + f(4);
-  }
 
   function sorted() {
     var rank = {};
@@ -58,23 +47,9 @@
     return n;
   }
 
-  // 質問箱のページは、設定で案件の名前・頭文字・色を変えられる。変えた値はそのページのブラウザにだけ残るので、
-  // ページがポータルの中で開いたときに送ってくる値を覚え、左の列もその値で描く。まだ開いていないページは、名前から作る
-  var looks = {};
-  try { looks = JSON.parse(load('looks') || '{}') || {}; } catch (e) { looks = {}; }
-  function lookOf(p) {
-    var l = looks[p.id];
-    if (l) return l;
-    return { name: p.name, initials: initialsOf(p.name), color: colorOf(p.name) };
-  }
   function remember(id, d) {
-    if (typeof d.name !== 'string' || typeof d.initials !== 'string' || !/^#[0-9a-f]{6}$/i.test(d.color || '')) return;
-    var l = { name: d.name.slice(0, 80), initials: d.initials.slice(0, 2), color: d.color };
-    var old = looks[id];
-    if (old && old.name === l.name && old.initials === l.initials && old.color === l.color) return;
-    looks[id] = l;
-    store('looks', JSON.stringify(looks));
-    if (frames[id]) frames[id].title = l.name;
+    if (!looks.remember(id, d)) return;
+    if (frames[id]) frames[id].title = d.name;
     render();
   }
 
@@ -82,7 +57,7 @@
     var rows = sorted();
     // 同じ名前の質問箱が 2 つあるときだけ、フォルダの名前を添えて見分ける
     var seen = {};
-    rows.forEach(function (p) { var n = lookOf(p).name; seen[n] = (seen[n] || 0) + 1; });
+    rows.forEach(function (p) { var n = looks.of(p).name; seen[n] = (seen[n] || 0) + 1; });
     list.textContent = '';
     rows.forEach(function (p, i) {
       var li = el('li', 'pt-item' + (p.left ? '' : ' pt-done'));
@@ -90,9 +65,9 @@
       if (i < 9) li.dataset.key = '⌘' + (i + 1);
       li.draggable = true;
       li.dataset.id = p.id;
-      li.title = lookOf(p).name + '\n' + p.root + '/' + p.page;
+      li.title = looks.of(p).name + '\n' + p.root + '/' + p.page;
       li.setAttribute('aria-current', p.id === current ? 'true' : 'false');
-      var look = lookOf(p);
+      var look = looks.of(p);
       var mark = el('span', 'pt-mark', look.initials);
       mark.style.background = look.color;
       var name = el('span', 'pt-name', look.name);
@@ -104,6 +79,7 @@
       else if (p.left) li.appendChild(el('span', 'pt-n' + (p.urgent ? ' pt-urgent' : ''), String(p.left)));
       list.appendChild(li);
     });
+    homeBtn.setAttribute('aria-current', String(current === HOME));
     empty.hidden = rows.length > 0;
     var total = pages.reduce(function (n, p) { return n + (p.alive ? p.left : 0); }, 0);
     totalEl.hidden = !total;
@@ -117,26 +93,31 @@
   }
 
   function show() {
+    table.hidden = current !== HOME;
+    if (current === HOME && !table.src) table.src = 'tasks.html';
     var p = byId(current);
     Object.keys(frames).forEach(function (id) { frames[id].hidden = !(p && id === p.id && p.alive); });
     stopped.hidden = !(p && !p.alive);
-    pick.hidden = !!p;
+    pick.hidden = !!p || current === HOME;
     if (!p || !p.alive) return;
     if (!frames[p.id]) {
       var f = document.createElement('iframe');
-      f.src = p.url;
-      f.title = lookOf(p).name;
+      f.src = wanted[p.id] || p.url;
+      f.title = looks.of(p).name;
       // 質問箱は別のポートで、iframe の外の住所になる。許可が無いと、カードの動画を全画面にできない
       f.allow = 'fullscreen';
       main.appendChild(f);
       frames[p.id] = f;
-    }
+    } else if (wanted[p.id]) frames[p.id].src = wanted[p.id];
+    delete wanted[p.id];
   }
 
   function select(id) {
     current = id;
     store('current', id);
     render();
+    // 表では J・K をすぐ使えるように、キーを表の中に入れる
+    if (id === HOME) table.focus({ preventScroll: true });
   }
 
   function sameDoc(a, b) {
@@ -155,19 +136,21 @@
     if (focus.seq === lastFocus) return;
     lastFocus = focus.seq;
     var p = pages.filter(function (q) { return sameDoc(q.url, focus.url); })[0];
-    if (!p) return;
-    current = p.id;
-    store('current', p.id);
-    // 通知が指すカードへ移るよう、URL ごと読み直す
-    if (frames[p.id] && frames[p.id].src !== focus.url) frames[p.id].src = focus.url;
+    if (p) openAt(p.id, focus.url);
+  }
+  // 質問箱を、URL の # が指すカードの所で開く
+  function openAt(id, url) {
+    wanted[id] = url;
+    select(id);
+    if (frames[id]) frames[id].focus({ preventScroll: true });
   }
 
   function refresh() {
-    fetch('api/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+    return fetch('api/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
       pages = s.pages || [];
       order = s.order || [];
       applyFocus(s.focus);
-      if (!byId(current) && pages.length) current = sorted()[0].id;
+      if (current !== HOME && !byId(current) && pages.length) current = sorted()[0].id;
       // ドラッグしているあいだに列を作り直すと、つかんだ行が消えるので待つ
       if (!dragId) render();
     }).catch(function () { /* サーバーが起動し直しているあいだは、前の一覧のまま */ });
@@ -178,6 +161,7 @@
     fetch('api/order', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order: order }) });
   }
 
+  homeBtn.addEventListener('click', function () { select(HOME); });
   list.addEventListener('click', function (e) {
     var li = e.target.closest('.pt-item');
     if (li) select(li.dataset.id);
@@ -218,9 +202,10 @@
     dragId = null;
     render();
   });
-  // ⌘1〜⌘9 で左の列の上から N 番目を開き、Option+↑・↓ で 1 つ上・下を開く。開けたら true
+  // ⌘0 で全案件を、⌘1〜⌘9 で左の列の上から N 番目を開き、Option+↑・↓ で 1 つ上・下を開く。開けたら true
   function keyAction(key, withCmd) {
     if (withCmd && key === '\\') { fold(); return true; }
+    if (withCmd && key === '0') { select(HOME); return true; }
     var rows = sorted();
     if (withCmd && /^[1-9]$/.test(key)) {
       var p = rows[Number(key) - 1];
@@ -228,10 +213,9 @@
       return !!p;
     }
     if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
-    var i = rows.map(function (q) { return q.id; }).indexOf(current);
-    var next = rows[(i + (key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length];
-    if (next) select(next.id);
-    return !!next;
+    var ids = [HOME].concat(rows.map(function (q) { return q.id; }));
+    select(ids[(ids.indexOf(current) + (key === 'ArrowDown' ? 1 : -1) + ids.length) % ids.length]);
+    return true;
   }
   // キー操作の一覧。左の列の下の ? のボタンか ? キーで開き、Esc かもう一度 ? で閉じる
   var keysBtn = document.querySelector('.pt-keys-btn');
@@ -250,17 +234,23 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); toggleKeys(); return; }
     if (e.key === 'Escape' && !keys.hidden) { e.preventDefault(); toggleKeys(false); return; }
-    var cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && /^[1-9\\]$/.test(e.key);
+    var cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && /^[0-9\\]$/.test(e.key);
     var arrow = e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
     if ((cmd || arrow) && keyAction(e.key, cmd)) e.preventDefault();
   });
-  // 右の質問箱を押したあとは、キーが質問箱のページに入る。review-hub.js がポータルへ渡してくるキーを受ける
+  // 右の質問箱か表を押したあとは、キーがそのページに入る。review-hub.js と tasks.js がポータルへ渡してくるキーを受ける
   window.addEventListener('message', function (e) {
     var d = e.data;
+    if (d && e.source === table.contentWindow) {
+      if (d.type === 'review-inbox-portal-key') keyAction(d.key, /^[0-9\\]$/.test(d.key));
+      var p = d.type === 'review-inbox-portal-open' && byId(d.id);
+      if (p) openAt(p.id, p.url + d.hash);
+      return;
+    }
     if (!d || (d.type !== 'review-inbox-portal-key' && d.type !== 'review-inbox-portal-project')) return;
     var from = Object.keys(frames).filter(function (id) { return frames[id].contentWindow === e.source; })[0];
     if (!from) return;
-    if (d.type === 'review-inbox-portal-key') keyAction(d.key, /^[1-9\\]$/.test(d.key));
+    if (d.type === 'review-inbox-portal-key') keyAction(d.key, /^[0-9\\]$/.test(d.key));
     else remember(from, d);
   });
 

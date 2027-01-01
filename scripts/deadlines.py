@@ -1,8 +1,14 @@
 """Read declared deadlines from source HTML, including cards never opened in a browser."""
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+import json
 from pathlib import Path
+import os
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "assets"))
+from serve import _Cards, _shelf, _shelf_path  # noqa: E402
 
 
 def due_time(value):
@@ -53,22 +59,44 @@ def declared(root, key):
         if "_review" in path.relative_to(root).parts or path.is_symlink():
             continue
         parser = Cards()
-        parser.feed(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        parser.feed(text)
         if parser.key == key:
+            places = _Cards.of(text)
             for card in parser.cards:
+                card["topic"] = places.topic(card["id"])
                 if card["id"] in found:
                     raise ValueError(f"duplicate card {card['id']} for {key}")
                 found[card["id"]] = card
     return found
 
 
+def held_topics(root, key):
+    """Topics put on the shelf: name -> when they came back, or None while still shelved.
+
+    A shelf file that exists but cannot be read must never release a default."""
+    review_dir = os.path.join(root, "_review")
+    path = Path(_shelf_path(review_dir, key))
+    if path.exists():
+        try:
+            if not isinstance(json.loads(path.read_text(encoding="utf-8"))["topics"], dict):
+                raise TypeError
+        except (ValueError, KeyError, TypeError) as e:
+            raise ValueError("invalid shelf file; repair it before checking deadlines") from e
+    return {topic: due_time(entry["back"]) for topic, entry in _shelf(review_dir, key).items()}
+
+
 def expired(root, key, owner, items):
     now = datetime.now(timezone.utc)
+    held = held_topics(root, key)
     answers = {i.get("id"): i for i in items if isinstance(i, dict)}
     out = []
     for card in declared(root, key).values():
         due = due_time(card["due"])
         if card["持ち主"] != (owner or "") or card["型"] != "decide" or not due or due > now:
+            continue
+        # The reader put this topic aside, or the deadline passed while it was aside: they never declined to answer
+        if card["topic"] in held and (held[card["topic"]] is None or due <= held[card["topic"]]):
             continue
         if not card["default"] or card["default"] not in card["options"]:
             continue

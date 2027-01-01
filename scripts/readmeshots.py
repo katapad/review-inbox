@@ -148,7 +148,7 @@ def main():
         cfg = os.path.join(tmp, "config")
         os.makedirs(cfg)
         env = dict(os.environ, REVIEW_INBOX_PORTAL_PORT=str(PORTAL_PORT), REVIEW_INBOX_CONFIG_DIR=cfg,
-                   REVIEW_INBOX_PORTAL_ALL="1", REVIEW_INBOX_PORTAL_NO_OPEN="1")
+                   REVIEW_INBOX_PORTAL_ONLY=tmp, REVIEW_INBOX_PORTAL_NO_OPEN="1")
         portal = subprocess.Popen([sys.executable, os.path.join(HERE, "portal.py"), "serve"], env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         try:

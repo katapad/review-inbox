@@ -25,7 +25,7 @@ from deadlines import expired
 
 # 答えを知らせる時の決まりは serve.py と 1 つにする（片方だけ直してずれないように）
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "assets"))
-from serve import URGENT, _hold_for, _seconds, _typing  # noqa: E402
+from serve import SHELF_NEWS, URGENT, _hold_for, _seconds, _shelf, _shelf_news, _typing, _unsent  # noqa: E402
 
 OWNER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
@@ -130,6 +130,17 @@ def show_answer(it):
         print(f"  ピン {len(it['ピン'])} 個")
 
 
+def show_shelf(topic, entry):
+    if entry["back"]:
+        print(f"棚上げから戻った 話題={topic}")
+        print("  作業を再開してよい。棚上げのあいだに過ぎた期限では、返事が無いときの選択肢に進まず、答えを待つ")
+        return
+    until = f"{entry['until']} に戻す" if entry.get("until") else "依頼者が戻すまで"
+    print(f"棚上げ 話題={topic} {until}")
+    print(f"  理由: {entry.get('reason') or ''}")
+    print("  この話題の作業を止め、新しいカードも足さない")
+
+
 def atomic(path, doc):
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
@@ -188,6 +199,10 @@ def scan(root, key, owner):
         defaults = doc.get("deadlines", {})
         due = expired(root, key, owner, feedback_items(root, key))
         due = [it for it in due if defaults.get(it["id"]) != it["due"] + "|" + it["default"]]
+        shelf = _shelf(os.path.join(root, "_review"), key)
+        news = _unsent(_shelf_news(shelf, owner or ""), {}, seen)
+        for name in news:
+            show_shelf(name[len(SHELF_NEWS):], shelf[name[len(SHELF_NEWS):]])
         for it in q:
             show_ask(it)
         for it in ans:
@@ -197,10 +212,11 @@ def scan(root, key, owner):
         for it in due:
             print(f"期限切れ id={it['id']} 既定={it['default']} 既定で進めてよい。着手後に --started {it['id']} を実行する")
             defaults[it["id"]] = it["due"] + "|" + it["default"]
-        if q or ans or due:
+        if q or ans or due or news:
             # Flush output before marking it as notified. Questions remain repeatable until replied.
             sys.stdout.flush()
             seen.update({it["id"]: str(it.get("時刻") or "") for it in q + ans})
+            seen.update(news)
             doc.update({"items": seen, "notifiedAt": now_iso(), "deadlines": defaults})
             atomic(path, doc)
             return True

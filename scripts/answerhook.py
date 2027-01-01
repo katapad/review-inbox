@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 
 EVENTS = ("SessionStart", "UserPromptSubmit")
 SERVERS = os.path.expanduser("~/.config/review-inbox/servers.json")
-HEAD = "質問箱に、まだ読んでいない答えがあります。読んで対応し、対応したら --ack で読んだ記録を付けてください。"
+HEAD = "質問箱に、まだ読んでいない答えか、棚上げの変更があります。読んで対応し、答えには、対応したら --ack で読んだ記録を付けてください。"
 
 
 def roots(cwd):

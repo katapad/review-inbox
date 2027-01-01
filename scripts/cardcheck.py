@@ -12,8 +12,12 @@ NG は直してから出す。注意は、言い換えか状況の欄での説�
 届くかは、答えるカード（報告だけのカードを除く）に持ち主（data-review-owner）があり、その持ち主の知らせ先が
 <ページのフォルダ>/_review/feedback/<キー>.notify-<持ち主>.json に登録されているかで見る。
 どちらかが無いと、相手が答えても、だれのセッションにも知らせが行かない。
+
+--id でカードを渡したときは、棚上げ中の話題にカードを足していないかと、「いま何をしているか」の文が古くないかも見る。
+どちらも注意だけで、NG にはしない。
 """
 import argparse
+import datetime
 import os
 import re
 import sys
@@ -23,6 +27,7 @@ CHECKED_KINDS = ("decide", "approve", "report")
 NEEDS_CONTEXT = ("decide", "approve")
 MIN_TITLE = 12
 MIN_CONTEXT = 20
+NOW_HOURS = 12
 DEMONSTRATIVE = re.compile(r"^(この|その|あの|これ|それ|あれ|上の|下の|同じ|例の|次の|前の)")
 CONTINUATION = re.compile(r"言い直|先ほど|さきほど|さっき|前回の|前述|上記|下記|上のとおり|上の通り|前の話|例の件|お伝えした|お話しした")
 FILENAME = re.compile(r"[\w.-]+\.(?:ya?ml|json|py|js|mjs|ts|tsx|jsx|md|html|css|sh|toml|ini|env|lock)\b", re.I)
@@ -38,7 +43,7 @@ Issue push merge develop main Zip KB MB GB
 
 # 答えたかの決まりと、片付けたカードの箱の読み方は serve.py と 1 つにする（片方だけ直してずれないように）
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets"))
-from serve import VOID_TAGS as VOID, _Cards, _answered, _load, _page_key  # noqa: E402
+from serve import VOID_TAGS as VOID, _Cards, _answered, _load, _page_key, _shelved  # noqa: E402
 
 
 class Cards(HTMLParser):
@@ -179,6 +184,29 @@ def tidied_errors(page, text, only=None):
             "答えるカードの節が無ければ、箱の前に新しい <section class=\"rh-section\"> を作る"]
 
 
+def shelf_notes(page, text, only):
+    """棚上げ中の話題に足したカード。依頼者には見えず、件数にも入らない。"""
+    cards = _Cards.of(text)
+    shelved = _shelved(os.path.join(os.path.dirname(os.path.abspath(page)), "_review"), _page_key(cards.key)) if cards.key else {}
+    return [f"{rid} の話題「{cards.topic(rid)}」は棚上げ中です。理由: {shelved[cards.topic(rid)].get('reason')}。"
+            "カードは依頼者に見えないので、いま決めてもらう必要があるかを確認する" for rid in only if cards.topic(rid) in shelved]
+
+
+def now_notes(page, key):
+    """ポータルに出る「いま何をしているか」の文が無いか、古い。"""
+    root = os.path.dirname(os.path.abspath(page))
+    doc = _load(os.path.join(root, "_review", "feedback", _page_key(key) + ".now.json")) if key else {}
+    try:
+        at = datetime.datetime.fromisoformat(str(doc.get("at")).replace("Z", "+00:00"))
+        fresh = datetime.datetime.now(datetime.timezone.utc) - at < datetime.timedelta(hours=NOW_HOURS)
+    except (TypeError, ValueError):
+        fresh = False
+    if fresh:
+        return []
+    return [f"いま何をしているかの文が、{'古くなっています' if doc.get('text') else 'まだありません'}。"
+            f"now.py <ページのフォルダ> {key or '<キー>'} --text \"…\" で、いまの作業を 1 文で書く"]
+
+
 def main():
     ap = argparse.ArgumentParser(description="質問箱のカードが文脈なしで読めるかを確かめる")
     ap.add_argument("page")
@@ -210,6 +238,9 @@ def main():
     for e in tidied_errors(args.page, text, args.id):
         print("NG 置き場所: " + e)
         bad += 1
+    if args.id:
+        for n in shelf_notes(args.page, text, args.id) + now_notes(args.page, parser.key):
+            print("注意 " + n)
     print(f"{len(cards)} 枚を確認し、NG は {bad} 件")
     sys.exit(1 if bad else 0)
 

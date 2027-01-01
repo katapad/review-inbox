@@ -183,7 +183,9 @@
   var recs = [];
   var dupIds = [];
   var byId = dict();
-  function actives() { return recs.filter(function (r) { return !r.past; }); }
+  // 番号と進み具合のバーの並び。棚上げしても番号が変わらないよう、棚上げ中のカードも入れる
+  function numbered() { return recs.filter(function (r) { return !r.past; }); }
+  function actives() { return recs.filter(function (r) { return !r.past && !r.shelved; }); }
   function pasts() { return recs.filter(function (r) { return r.past; }); }
   // 答えたか。聞きたいは答えではない。ほか はひと言が中身なので、空なら答えていない扱い（serve.py の _answered と同じ決まり）
   function isAnswered(e) {
@@ -194,7 +196,10 @@
   function unchosen() {
     return actives().filter(function (r) { return r.kind !== 'report' && !isAnswered(entry(r.id)); });
   }
-  function seqFor(rec) { return rec.past ? pasts() : actives(); }
+  function seqFor(rec) {
+    if (rec.past) return pasts();
+    return rec.shelved ? inTopic(rec.topic) : actives();
+  }
 
   var TEXT_FILE = /\.(md|markdown|txt|text|log|csv|tsv)([?#]|$)/i;
   function textOf(n) { return n ? n.textContent.replace(/\s+/g, ' ').trim() : ''; }
@@ -243,6 +248,11 @@
         rec.sectionTitle = textOf(rec.section.querySelector(':scope > h2, :scope > h1'));
         rec.sectionDesc = textOf(rec.section.querySelector(':scope > p'));
       }
+      // 棚上げの単位になる話題の名前。serve.py の _Cards.topic と同じ決め方にする
+      var topicEl = node.closest('[data-review-topic]');
+      rec.topic = topicEl && topicEl.dataset.reviewTopic.trim() || shortSection(rec.sectionTitle).trim();
+      // 片付けた欄から出したカードは、ページのファイルでは欄の中のままで、サーバーは話題に数えない
+      if (node.closest('.rh-lifted')) rec.topic = '';
       Array.prototype.forEach.call(node.querySelectorAll('.rh-shots figure'), function (fig) {
         var img = fig.querySelector('img');
         if (!img) return;
@@ -580,6 +590,10 @@
   function deadlineText(rec) {
     if (rec.kind === 'approve') return '返事が無ければ、' + nameJoin(rec.agentName) + 'は進めません';
     if (!rec.defaultOpt) return '';
+    // 棚上げ中と、棚上げのあいだに過ぎた期限では、担当は進まない（deadlines.py と同じ）
+    if (rec.shelved) return '棚上げ中なので、返事が無くても' + lead(rec.agentName) + nameJoin(rec.agentName) + 'は進めません';
+    if (backAt[rec.topic] && Date.parse(rec.dueAt) <= Date.parse(backAt[rec.topic]))
+      return '棚上げのあいだに期限が過ぎました。返事があるまで' + lead(rec.agentName) + nameJoin(rec.agentName) + 'は進めません';
     var valid = rec.kind === 'decide' && rec.options.some(function (o) { return o.letter === rec.defaultOpt; });
     var zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(rec.dueAt);
     var day = rec.dueAt.slice(0, 10);
@@ -607,6 +621,7 @@
     }).then(function (doc) {
         pushAt = typeof doc.pushAt === 'number' ? doc.pushAt : null;
         renderPush();
+        if (Array.isArray(doc.shelf)) setShelf(doc.shelf);
         return doc.owners || dict();
       })
       .catch(function () { return dict(); }).then(function (owners) {
@@ -760,7 +775,7 @@
   function busy() {
     var a = document.activeElement;
     var typing = inField(a) && !/^(button|checkbox|radio|submit|reset|range|color|file)$/i.test(a.type || '');
-    return typing || !!document.querySelector('[data-composing]') || !!overlay
+    return typing || !!(shelfDialog && shelfDialog.open) || !!document.querySelector('[data-composing]') || !!overlay
       || !!saveTimer || inflight || tidyBusy || Object.keys(dirty).length > 0 || Date.now() - lastTouch < 5000;
   }
   function reloadWhenIdle() {
@@ -886,6 +901,191 @@
     html.setAttribute('data-rh-save-mode', m);
     renderSave();
     paintTidy();
+    paintShelf();
+  }
+
+  // ---- 棚上げ ----
+  // 話題ごとに、まだ答えていない数・通知・期限から外す。カードは消さず、ページの下の「棚上げ中」から見られる。
+  // 棚上げした話題はサーバーが持つ（<キー>.shelf.json）。開いた直後にちらつかないよう、手元にも控えを持つ
+  var shelf = [];       // 棚上げ中の話題 { topic, reason, until, at }
+  var backAt = dict();  // 棚上げから戻った話題 → 戻った時刻
+  var shelfSig = '';
+  var shelfReady = false; // サーバーが棚上げに対応しているか。古い serve.py では、棚上げのボタンを出さない
+  var peeking = dict(); // 棚上げ中のまま、カードを表示している話題
+  var shelfBox = null, shelfJump = null, shelfDialog = null;
+  function dayText(iso) {
+    var m = /^(\d+)-(\d+)-(\d+)$/.exec(iso || '');
+    if (!m) return '';
+    return (+m[1] === new Date().getFullYear() ? '' : +m[1] + ' 年 ') + +m[2] + ' 月 ' + +m[3] + ' 日';
+  }
+  function untilText(s) { return s.until ? dayText(s.until) + 'に戻す' : '自分が戻すまで'; }
+  function inTopic(topic) { return numbered().filter(function (r) { return r.topic === topic; }); }
+  function waiting(list) { return list.filter(function (r) { return r.kind !== 'report' && !isAnswered(entry(r.id)); }); }
+  function setShelf(list) {
+    var sig = JSON.stringify(list);
+    if (shelfReady && sig === shelfSig) return;
+    shelfReady = true;
+    shelfSig = sig;
+    store('shelf', list);
+    applyShelf(list);
+  }
+  function applyShelf(list) {
+    shelf = list.filter(function (s) { return !s.back && inTopic(s.topic).length; });
+    backAt = dict();
+    list.forEach(function (s) { if (s.back) backAt[s.topic] = s.back; });
+    var on = dict();
+    shelf.forEach(function (s) { on[s.topic] = true; });
+    Object.keys(peeking).forEach(function (t) { if (!on[t]) delete peeking[t]; });
+    recs.forEach(function (r) { r.shelved = !r.past && !!on[r.topic]; });
+    repaintAll();
+    paintShelf();
+    updateInView();
+    paintProgress();
+  }
+  function paintShelf() {
+    var hidden = function (r) { return r.shelved && !peeking[r.topic]; };
+    recs.forEach(function (r) { r.el.classList.toggle('rh-shelved', hidden(r)); });
+    Array.prototype.forEach.call(document.querySelectorAll('section, .rh-section'), function (sec) {
+      var mine = numbered().filter(function (r) { return r.section === sec; });
+      if (!mine.length) return;
+      sec.classList.toggle('rh-shelved', mine.every(hidden));
+      paintShelfButtons(sec, mine);
+    });
+    progressEls.forEach(function (nav) {
+      Array.prototype.forEach.call(nav.querySelectorAll('.rh-seg'), function (b) { b.hidden = byId[b.dataset.id].shelved; });
+      Array.prototype.forEach.call(nav.querySelectorAll('.rh-pgroup'), function (g) {
+        var left = g._recs.filter(function (r) { return !r.shelved; }).length;
+        g.hidden = !left;
+        g.style.setProperty('--rh-pgroup-n', String(left || 1));
+      });
+    });
+    // 隠れたカードに数字キーで答えが入らないよう、「いまの案」から外す
+    if (inView && hidden(inView)) inView = null;
+    if (curRec && hidden(curRec)) { navAt = 0; setCurrent(null); }
+    shelfJump.hidden = !shelf.length;
+    shelfJump.textContent = '棚上げ ' + shelf.length + ' 件';
+    paintShelfBox();
+  }
+  // 節の見出しの右に、話題ごとの「棚上げ」のボタンを出す
+  function paintShelfButtons(sec, mine) {
+    var h = sec.querySelector(':scope > h2, :scope > h1');
+    if (!h) return;
+    var topics = [];
+    if (shelfReady && mode === 'api') waiting(mine).forEach(function (r) {
+      if (!r.shelved && r.topic && topics.indexOf(r.topic) < 0) topics.push(r.topic);
+    });
+    var slot = h.querySelector('.rh-shelf-slot');
+    if (!slot) {
+      if (!topics.length) return;
+      slot = h.appendChild(el('span', { className: 'rh-shelf-slot' }));
+    }
+    var sig = topics.join('\n');
+    if (slot.getAttribute('data-sig') === sig) return;
+    slot.setAttribute('data-sig', sig);
+    slot.replaceChildren.apply(slot, topics.map(function (t) {
+      var b = el('button', { type: 'button', className: 'rh-btn rh-shelf-btn', title: '「' + t + '」を棚上げする　Z', 'aria-label': '「' + t + '」を棚上げする',
+        text: topics.length > 1 ? '「' + t + '」を棚上げ' : '棚上げ' });
+      b.addEventListener('click', function () { openShelfDialog(t); });
+      return b;
+    }));
+  }
+  // ページの下の「棚上げ中」。最後の節の後ろに置く。section にすると、最初の節の見た目の指定（:first-of-type）がずれるので div にする
+  function buildShelfBox() {
+    shelfBox = el('div', { className: 'rh-shelf', id: 's-shelf', role: 'region', 'aria-label': '棚上げ中の話題', tabindex: '-1', hidden: '' });
+    var last = numbered()[numbered().length - 1];
+    var at = last && (last.section || last.el);
+    if (at) at.parentNode.insertBefore(shelfBox, at.nextSibling);
+    else document.body.appendChild(shelfBox);
+  }
+  function paintShelfBox() {
+    // 画面を動かすたびに呼ばれるので、変わったときだけ作り直す（ボタンのフォーカスを保つ）
+    var sig = JSON.stringify(shelf.map(function (s) { return [s, !!peeking[s.topic], waiting(inTopic(s.topic)).length]; }));
+    if (shelfBox.getAttribute('data-sig') === sig) return;
+    shelfBox.setAttribute('data-sig', sig);
+    shelfBox.hidden = !shelf.length;
+    shelfBox.replaceChildren.apply(shelfBox, [el('h2', { text: '棚上げ中' })].concat(shelf.map(function (s) {
+      var button = function (text, cls, run) {
+        var b = el('button', { type: 'button', className: 'rh-btn' + cls, text: text });
+        b.addEventListener('click', run);
+        return b;
+      };
+      return el('div', { className: 'rh-shelf-item', 'data-topic': s.topic }, [
+        el('div', { className: 'rh-shelf-text' }, [
+          el('p', { className: 'rh-shelf-topic' }, [
+            el('b', { text: s.topic }),
+            el('span', { text: notYet() + ' ' + waiting(inTopic(s.topic)).length + ' 件' }),
+            el('span', { text: untilText(s) })
+          ]),
+          el('p', { className: 'rh-shelf-reason', text: s.reason || '' })
+        ]),
+        el('div', { className: 'rh-shelf-acts' }, [
+          button(noun() + (peeking[s.topic] ? 'を隠す' : 'を表示'), '', function () {
+            if (peeking[s.topic]) { delete peeking[s.topic]; paintShelf(); } else scrollToCard(inTopic(s.topic)[0], true);
+          }),
+          button('理由と日付を変更', '', function () { openShelfDialog(s.topic, s); }),
+          button('今すぐ戻す', ' rh-shelf-go', function () {
+            putShelf({ topic: s.topic, back: true }).then(function () {
+              toast('「' + s.topic + '」を戻しました');
+              scrollToCard(inTopic(s.topic)[0], true);
+            }, function () { toast('戻せませんでした。もう一度押してください'); });
+          })
+        ])
+      ]);
+    })));
+  }
+  function putShelf(body) {
+    return timedFetch(API + 'shelf?key=' + encodeURIComponent(KEY), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }, 8000).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (doc) { setShelf(doc.topics || []); });
+  }
+  function dayAfter(n) {
+    var d = new Date();
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  // 棚上げする理由と戻す時期を書く窓。now があれば、棚上げ中の話題の理由と時期を変える
+  function openShelfDialog(topic, now) {
+    var reason = el('textarea', { rows: '2', required: '', maxlength: '500', placeholder: '例: 来月の試食会の準備を先にするため' });
+    var byDate = el('input', { type: 'radio', name: 'rh-shelf-when' });
+    var byHand = el('input', { type: 'radio', name: 'rh-shelf-when' });
+    var date = el('input', { type: 'date', min: dayAfter(1), 'aria-label': '戻す日' });
+    reason.value = now ? now.reason || '' : '';
+    date.value = now && now.until || dayAfter(30);
+    byDate.checked = !now || !!now.until;
+    byHand.checked = !byDate.checked;
+    var when = function () { date.disabled = byHand.checked; date.required = byDate.checked; };
+    when();
+    byDate.addEventListener('change', when);
+    byHand.addEventListener('change', when);
+    reason.addEventListener('input', function () { reason.setCustomValidity(''); });
+    var cancel = el('button', { type: 'button', className: 'rh-btn', text: 'キャンセル' });
+    cancel.addEventListener('click', function () { shelfDialog.close(); });
+    var form = el('form', {}, [
+      el('h2', { text: '「' + topic + '」を棚上げ' }),
+      el('p', { className: 'rh-shelf-effect', text: notYet() + 'の ' + waiting(inTopic(topic)).length + ' 件を、件数・通知・期限から外します。' + noun() + 'は消えません。' }),
+      el('label', { className: 'rh-shelf-field' }, ['理由', reason]),
+      el('fieldset', { className: 'rh-shelf-field' }, [
+        el('legend', { text: '戻す時期' }),
+        el('div', { className: 'rh-shelf-when' }, [el('label', {}, [byDate, '日付を指定']), date]),
+        el('label', { className: 'rh-shelf-when' }, [byHand, '自分が戻すまで'])
+      ]),
+      el('div', { className: 'rh-shelf-acts' }, [cancel, el('button', { type: 'submit', className: 'rh-btn rh-shelf-go', text: now ? '変更する' : '棚上げする' })])
+    ]);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!reason.value.trim()) { reason.setCustomValidity('理由を入力してください'); reason.reportValidity(); return; }
+      putShelf({ topic: topic, reason: reason.value.trim(), until: byDate.checked ? date.value : null }).then(function () {
+        shelfDialog.close();
+        toast(now ? '「' + topic + '」の理由と時期を変更しました' : '「' + topic + '」を棚上げしました。ページの下の「棚上げ中」から戻せます');
+      }, function () { toast((now ? '変更' : '棚上げ') + 'できませんでした。もう一度押してください'); });
+    });
+    if (!shelfDialog) shelfDialog = document.body.appendChild(el('dialog', { className: 'rh-shelf-dialog' }));
+    shelfDialog.replaceChildren(form);
+    shelfDialog.showModal();
+    reason.focus();
   }
 
   // ---- 片付け ----
@@ -894,7 +1094,7 @@
   var tidyArmed = 0;
   var tidyBusy = false;
   function tidyable() {
-    return actives().filter(function (r) { return isAnswered(entry(r.id)) && !r.el.hasAttribute('data-rh-lifted'); });
+    return numbered().filter(function (r) { return isAnswered(entry(r.id)) && !r.el.hasAttribute('data-rh-lifted'); });
   }
   var tidyBtn = null;
   function paintTidy() {
@@ -1505,7 +1705,7 @@
   var CROWDED = 12;
   function buildProgress(nav) {
     var group = null, segs = null, lastSection;
-    var list = actives();
+    var list = numbered();
     if (list.length > DENSE) nav.setAttribute('data-dense', '');
     list.forEach(function (r) {
       if (!group || r.section !== lastSection) {
@@ -1584,6 +1784,7 @@
       c.setAttribute('data-left', String(left));
     });
     paintTidy();
+    paintShelf();
   }
   // 「未選択だけ表示」で隠れた案へ移るときは、案と、その節・並びの見出しも出す
   function reveal(rec) {
@@ -1618,6 +1819,7 @@
     settleTimer = setTimeout(tick, 120);
   }
   function scrollToCard(rec, flash) {
+    if (rec.shelved && !peeking[rec.topic]) { peeking[rec.topic] = true; paintShelf(); }
     var past = rec.el.closest('details');
     if (past && !past.open) past.open = true;
     var host = bar && (bar.closest('[data-review-bar]') || bar);
@@ -1663,8 +1865,14 @@
     countEls.push(count);
     saveEls.push(save);
     buildProgress(nav);
+    shelfJump = el('button', { type: 'button', className: 'rh-shelf-jump', hidden: '', title: '棚上げ中の話題へ移る' });
+    shelfJump.addEventListener('click', function () {
+      shelfBox.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' });
+      shelfBox.focus({ preventScroll: true });
+    });
+    buildShelfBox();
     bar = el('div', { className: 'rh-bar' + (host ? '' : ' rh-bar-fixed'), role: 'region', 'aria-label': '判断とコメント', 'data-rh-mode': mode }, [
-      el('div', { className: 'rh-bar-progress' }, [nav, count, save, pushBox()]),
+      el('div', { className: 'rh-bar-progress' }, [nav, count, shelfJump, save, pushBox()]),
       now,
       el('div', { className: 'rh-bar-tools' }, [
         el('button', { type: 'button', className: 'rh-btn rh-copy', text: 'コメントを JSON でコピー' }),
@@ -3287,7 +3495,7 @@
   function keySheetGroups() {
     var compareGroup = ['比べる画面', [['H L', 'すべての列を、同じ種類の写真に切り替える。← → でも操作できる'], ['J K', '操作する列を、右・左の列に移す'], ['1 2 3 4', '操作する列の案に、OK・直す・保留・却下を付ける'], ['Esc', '閉じる']]];
     if (lookOnly) return [
-      ['一覧', [['J K', '次・前の未選択の案へ移る'], ['Enter V', 'フォーカスしている案を見る画面で開く'], ['1 2 3 4', 'フォーカスしている案に、OK・直す・保留・却下を付ける'], ['I', 'フォーカスしている案のコメントを書く。Esc で入力を終える'], ['Q', '聞きたい。分からないことを担当のエージェントに質問する'], ['C', '比べる案に入れる・外す'], ['D D', '答えた案を片付ける。3 秒以内に 2 回押すと確定する'], ['?', 'この一覧を開く・閉じる']]],
+      ['一覧', [['J K', '次・前の未選択の案へ移る'], ['Enter V', 'フォーカスしている案を見る画面で開く'], ['1 2 3 4', 'フォーカスしている案に、OK・直す・保留・却下を付ける'], ['I', 'フォーカスしている案のコメントを書く。Esc で入力を終える'], ['Q', '聞きたい。分からないことを担当のエージェントに質問する'], ['C', '比べる案に入れる・外す'], ['D D', '答えた案を片付ける。3 秒以内に 2 回押すと確定する'], ['Z', 'フォーカスしている案と同じ話題を棚上げする'], ['?', 'この一覧を開く・閉じる']]],
       ['見る画面', [['H L', '写真を切り替える。← → でも操作できる。案の最後の写真から、次の案へ続く'], ['J K', '次・前の案へ移る。↓ ↑ でも操作できる'], ['I', 'コメントを書く。Esc で入力を終える'], ['Q', '聞きたい'], ['1・4', 'OK・却下を選び、次の未選択の案へ移る'], ['2・3', '直す・保留を選び、コメントの欄へ移る'], ['Enter', 'コメントを保存して次へ移る。Shift+Enter で改行'], ['写真を押す', 'その場所にピンを立てる'], ['Z', '拡大'], ['C', '比べる案に入れる・外す'], ['Esc', '閉じる']]],
       compareGroup
     ];
@@ -3295,7 +3503,7 @@
     var hasLook = recs.some(function (r) { return r.kind === 'look'; });
     return [
       ['一覧', [['J K', '次・前の未回答のカードへ移る'], ['Shift+J', '回答済みも含めて、次のカードへ移る'], ['Shift+K', '回答済みも含めて、前のカードへ移る'], ['1 2 3 4', '見た目を選ぶ: OK・直す・保留・却下'], ['1 2 3…', '決めること: ボタンに表示された数字で、選択肢か「ほか」を選ぶ'], ['1 1', '進めてよいか: 3 秒以内に 2 回押すと「進めて」で確定する'], ['2', '進めてよいか: 「待って」を選び、何を待つかを書く'], ['Enter', '写真かサンプルのあるカードを、見る画面で開く。回答済みのカードは、開くと答えを変更できる'], ['O', '回答済みのカードを開く・たたむ'], ['I', 'コメントを書く。Esc で入力を終える']]
-        .concat(hasLook ? [['C', '比べる案に入れる・外す']] : [], [['D D', '回答済みのカードを片付ける。3 秒以内に 2 回押すと確定する'], ['?', 'この一覧を開く・閉じる']])],
+        .concat(hasLook ? [['C', '比べる案に入れる・外す']] : [], [['D D', '回答済みのカードを片付ける。3 秒以内に 2 回押すと確定する'], ['Z', 'フォーカスしているカードと同じ話題を棚上げする'], ['?', 'この一覧を開く・閉じる']])],
       ['見る画面', [['H L', '写真を切り替える。← → でも操作できる'], ['J K', '次・前のカードへ移る。↓ ↑ でも操作できる'], ['1 2 3…', 'ボタンの数字キーで、表示しているカードに答える'], ['I', 'コメントを書く'], ['写真を押す', 'その場所にピンを立てる'], ['Z', '拡大'], ['Esc', '閉じる']]],
       ['聞きたい', [['Q', '内容が分からないときに Q を押して、質問を書く。担当のエージェントの答えがカードに表示されたら、選び直せる']]]
     ].concat(hasLook ? [compareGroup] : []);
@@ -3326,12 +3534,12 @@
     else if (keySheetReturn && keySheetReturn.isConnected) { keySheetReturn.focus({ preventScroll: true }); keySheetReturn = null; }
   }
 
-  // ポータル（scripts/portal.py）の右に開かれているときは、⌘1〜⌘9 と Option+↑・↓ をポータルに渡す。
+  // ポータル（scripts/portal.py）の右に開かれているときは、⌘0〜⌘9 と Option+↑・↓ をポータルに渡す。
   // このページを押したあとは、キーがこのページに入り、ポータルには届かないため
   if (window.parent !== window) {
     document.addEventListener('keydown', function (e) {
       // ⌘\ はポータルの左の列の開閉
-      var num = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && /^[1-9\\]$/.test(e.key);
+      var num = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && /^[0-9\\]$/.test(e.key);
       var arrow = e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
       if (!num && !arrow) return;
       e.preventDefault();
@@ -3341,6 +3549,7 @@
   }
 
   document.addEventListener('keydown', function (e) {
+    if (shelfDialog && shelfDialog.open) return; // 棚上げの窓は、ブラウザの dialog がキーを受ける
     if (keySheet && !keySheet.hidden) {
       if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); toggleKeySheet(false); }
       else if (e.key === 'Tab') trapTab(e, keySheet);
@@ -3372,6 +3581,9 @@
     // D を 2 回で片付ける。押しっぱなしで 2 回目まで進まないよう、キーの自動の繰り返しは数えない
     if ((k === 'd' || k === 'D') && tidyBtn && !tidyBtn.hidden) { e.preventDefault(); if (!e.repeat) tidyClick(); return; }
     var cur = curItem();
+    if ((k === 'z' || k === 'Z') && cur && !cur.past && !cur.shelved && cur.topic && shelfReady && mode === 'api' && waiting(inTopic(cur.topic)).length) {
+      e.preventDefault(); openShelfDialog(cur.topic); return;
+    }
     if ((k === 'c' || k === 'C') && cur) { e.preventDefault(); toggleCompare(cur); return; }
     // Enter でいまの案を見る画面で開く（ボタンやリンクの上の Enter はそちらに任せる）
     if (k === 'Enter' && cur && !(e.target.closest && e.target.closest('button, a, summary'))) {
@@ -3502,7 +3714,7 @@
     var secs = [];
     var counts = [];
     var last;
-    actives().forEach(function (r) {
+    numbered().forEach(function (r) {
       if (!secs.length || r.section !== last) { secs.push(r.section); counts.push(0); last = r.section; }
       var k = secs.length - 1;
       counts[k] += 1;
@@ -3548,7 +3760,8 @@
       var n = s.parentElement.querySelectorAll('[data-review-id]').length;
       if (!s.querySelector('.rh-past-n')) s.appendChild(el('span', { className: 'rh-past-n', text: ' ' + n + ' 件' }));
     });
-    repaintAll();
+    var kept = load('shelf', []);
+    applyShelf(Array.isArray(kept) ? kept : []);
     renderCompareBar();
     setMode('checking');
     connect(first);
