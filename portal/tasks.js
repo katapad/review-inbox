@@ -72,7 +72,6 @@
       delete r.updated;
       return r;
     });
-    picked.forEach(function (id) { if (!row(id)) picked.delete(id); });
     only.forEach(function (id) { if (!projects[id]) only.delete(id); });
     view();
     tell();
@@ -86,6 +85,8 @@
     var text = md(data.checked) + ' ' + hm(data.checked) + ' 時点の作業 ' + all.length + ' 件';
     if (data.loading) text += '。GitHub の Issue と PR を読んでいます';
     else if (data.failed.length) text += '。GitHub を読めなかったリポジトリ：' + data.failed.join('、');
+    if ((data.broken || []).length) text += '。記録が壊れていて読めない案件：' + data.broken.join('、');
+    if (missed >= 3) text = '表を読み直せません。' + text;
     if ($('stamp').textContent !== text) $('stamp').textContent = text;
   }
   var asked = 0, taken = 0;
@@ -102,7 +103,12 @@
     });
   }
   // ポータルが別の質問箱を出しているあいだは、この画面の幅が 0 になる。そのあいだは読まない
-  function tick() { return window.innerWidth ? refresh().catch(function () { /* サーバーが起動し直しているあいだは、前の表のまま */ }) : Promise.resolve(); }
+  // 続けて読めないときは、前の表のままだと伝える。サーバーが起動し直しているあいだの 1、2 回では出さない
+  var missed = 0;
+  function tick() {
+    if (!window.innerWidth) return Promise.resolve();
+    return refresh().then(function () { missed = 0; }, function () { missed++; }).then(function () { if (data) stamp(); });
+  }
 
   /* ===== 描く ===== */
   function view() {
@@ -244,7 +250,7 @@
       + '<div class="ask' + (mine ? ' o' : '') + '"><small>' + (mine && r.kind === 'card' && r.asks.length === 1 ? '状況' : WHY[r.state]) + '</small>' + (mine && r.asks.length > 1 ? asks(r) : esc(r.reason)) + '</div>'
       + '<div class="acts">' + (r.kind === 'card' ? button('data-open', '質問箱で答える', 'Enter', true) : '')
       + (r.url ? '<a class="btn p" data-gh href="' + esc(r.url) + '" target="_blank" rel="noopener"><span class="bl">GitHub で ' + esc(r.issue) + ' を開く</span><span class="sp"><kbd>Enter</kbd></span></a>' : '')
-      + (r.kind === 'item' ? button('data-chat="' + r.number + '"', 'Orca のチャットを開く', 'Enter', true) : '')
+      + (r.kind === 'item' ? button('data-chat="' + esc(r.number) + '"', 'Orca のチャットを開く', 'Enter', true) : '')
       + (r.kind === 'run' || r.kind === 'note' && !r.url ? button('data-open', '質問箱を開く', 'Enter', true) : '')
       + button('data-away', out(r) ? '戻す' : '明日まで外す', 'Z') + (r.topic && !out(r) ? button('data-shelve', '話題を棚上げする', '⇧Z') : '') + '</div>'
       + '<dl>' + facts.map(function (f) { return f[1] ? '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>' : ''; }).join('') + '</dl></div>'
@@ -272,16 +278,19 @@
     var name = ['f', 'k', 'id', 'step', 'card', 'open', 'chat', 'away', 'shelve', 'gh'].filter(function (k) { return k in d; })[0];
     return name ? { box: '#' + a.closest('[id]').id, at: '[data-' + name + '="' + CSS.escape(d[name]) + '"]', pill: a.classList.contains('pill') } : null;
   }
-  function render(prefer) {
-    var was = focused(), before = order().map(function (r) { return r.id; }), at = before.indexOf(sel);
+  var shownIds = []; // 最後に描いた並び
+  function render() {
+    var was = focused(), at = shownIds.indexOf(sel);
     still = true;
     view();
     tell();
     drawFilters(); drawCounts();
     var list = order();
-    if (prefer && list.some(function (r) { return r.id === prefer; })) sel = prefer;
     // 選んでいた作業が消えたら、同じ位置に来た作業を選ぶ。続けて Z を押せるように
     if (!list.some(function (r) { return r.id === sel; })) sel = list.length ? list[Math.max(0, Math.min(at, list.length - 1))].id : null;
+    shownIds = list.map(function (r) { return r.id; });
+    // 絞り込みや目のアイコンで見えなくなった作業は、選択から外す。見えない作業に操作が当たらないように
+    picked.forEach(function (id) { if (shownIds.indexOf(id) < 0) picked.delete(id); });
     drawChart(); drawList();
     select(sel);
     syncPicked();
@@ -360,7 +369,7 @@
     var id = card || r.card;
     var hash = !id ? '' : look ? '#view=' + encodeURIComponent(id) + '/1' : '#' + encodeURIComponent(id);
     // 棚上げから戻ったことは、開いて見たら消す
-    if (r.returned) put('api/shelf', { id: r.project, topic: r.topic, back: true }).catch(function () { /* 次に開いたときに消す */ });
+    if (r.returned) put('api/shelf', { id: r.project, topic: r.returned, seen: true }).catch(function () { /* 次に開いたときに消す */ });
     if (inPortal) window.parent.postMessage({ type: 'review-inbox-portal-open', id: r.project, hash: hash }, location.origin);
     else location.href = r.pj.url + hash;
   }
@@ -370,12 +379,16 @@
   }
 
   /* ===== 外す・戻す・棚上げ ===== */
-  function put(path, body) {
-    return fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      // 保存はできているので、読み直しに失敗しても、できなかったとは伝えない
-      return refresh().catch(function () { /* 次に読んだときに反映する */ });
-    });
+  function send(path, body) {
+    return fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+  }
+  // 保存はできているので、読み直しに失敗しても、できなかったとは伝えない
+  function reread() { return refresh().catch(function () { /* 次に読んだときに反映する */ }); }
+  function put(path, body) { return send(path, body).then(reread); }
+  // 1 つずつ順に送る。できた分は list から除くので、失敗したあとにもう一度呼ぶと、残りだけを送る。live が false を返したら、残りは送らない
+  function putEach(path, list, bodyOf, live) {
+    if (!list.length || live && !live()) return Promise.resolve();
+    return send(path, bodyOf(list[0])).then(function () { list.shift(); return putEach(path, list, bodyOf, live); });
   }
   var sayTimer = 0;
   function say(text) {
@@ -384,23 +397,60 @@
     clearTimeout(sayTimer);
     sayTimer = setTimeout(function () { toast.hidden = true; }, 4000);
   }
+  // 外す・戻すの送信は 1 つずつ。終わる前にもう一度押しても、重ねて送らない
+  var moving = false;
+  function moveRows(work, done, failed) {
+    if (moving) return;
+    moving = true;
+    work().then(function () { return done; }, function () { return failed + 'ませんでした。もう一度押してください'; })
+      .then(function (text) { return reread().then(function () { say(text); moving = false; }); });
+  }
+  // できた作業は選択から外し、できなかった作業は選んだまま残す。もう一度押したときに、同じ作業に当たるように
   function setAway(list, on) {
-    var ids = list.map(function (r) { return r.id; });
-    if (!ids.length) return Promise.resolve();
-    var what = list.length > 1 ? list.length + ' 件' : '「' + list[0].name + '」';
-    return put('api/away', { ids: ids, on: on }).then(function () { say(what + (on ? 'を明日まで外しました。「外した作業」から戻せます' : 'を戻しました')); },
-      function () { say((on ? '外せ' : '戻せ') + 'ませんでした。もう一度押してください'); });
+    return send('api/away', { ids: list.map(function (r) { return r.id; }), on: on }).then(function () { unpick(list); });
   }
-  function toggleAway(r) {
-    if (!r) return;
-    if (!r.shelf) { setAway([r], !r.away); return; }
-    put('api/shelf', { id: r.project, topic: r.topic, back: true }).then(function () { say('「' + r.topic + '」を棚上げから戻しました'); },
-      function () { say('戻せませんでした。もう一度押してください'); });
+  function putAway(list) {
+    moveRows(function () { return setAway(list, true); }, (list.length > 1 ? list.length + ' 件' : '「' + list[0].name + '」') + 'を明日まで外しました。「外した作業」から戻せます', '外せ');
   }
-  function openShelve(r) {
-    if (!r || !r.topic || out(r)) return;
-    shelve.innerHTML = '<form><p class="ppj">' + mark(r.pj) + esc(r.pj.look.name) + '</p><h2 id="shelve-title">「' + esc(r.topic) + '」を棚上げする</h2>'
-      + '<p class="note">この話題のカード ' + all.reduce(function (n, x) { return n + (x.pj === r.pj && x.topic === r.topic && !x.shelf ? x.asks.length : 0); }, 0) + ' 件を、件数・通知・期限から外します。担当のエージェントにも、棚上げしたことが届きます。</p>'
+  function bringBack(list) {
+    var shelved = list.filter(function (r) { return r.shelf; }), away = list.filter(function (r) { return !r.shelf; });
+    var one = list[0];
+    moveRows(function () {
+      return (away.length ? setAway(away, false) : Promise.resolve()).then(function () {
+        var all = shelved.slice();
+        return putEach('api/shelf', shelved, function (r) { return { id: r.project, topic: r.topic, back: true }; })
+          .finally(function () { unpick(all.filter(function (r) { return shelved.indexOf(r) < 0; })); });
+      });
+    }, list.length > 1 ? list.length + ' 件を戻しました' : one.shelf ? '「' + one.topic + '」を棚上げから戻しました' : '「' + one.name + '」を戻しました', '戻せ');
+  }
+  function toggleAway(r) { if (r) (out(r) ? bringBack : putAway)([r]); }
+  // 棚上げは話題ごとなので、選んだ作業を話題にまとめる。rest は、選んでいないのに一緒に棚上げになるカード
+  function topicsOf(list) {
+    var groups = [];
+    list.filter(canShelve).forEach(function (r) {
+      if (groups.some(function (g) { return g.project === r.project && g.topic === r.topic; })) return;
+      var same = all.filter(function (x) { return x.project === r.project && x.topic === r.topic && !x.shelf; });
+      var texts = function (rows) { return [].concat.apply([], rows.map(function (x) { return x.asks.map(function (a) { return a.text; }); })); };
+      groups.push({ project: r.project, pj: r.pj, topic: r.topic, cards: texts(same).length, rest: texts(same.filter(function (x) { return list.indexOf(x) < 0; })) });
+    });
+    return groups;
+  }
+  function canShelve(r) { return !!r.topic && !out(r); }
+  function openShelve(list) {
+    var groups = topicsOf(list);
+    if (!groups.length) { if (list.length) say('棚上げできるのは、質問箱のまだ答えていないカードだけです'); return; }
+    var one = groups.length === 1, others = list.filter(function (r) { return !canShelve(r); }).length;
+    var total = groups.length, cards = groups.reduce(function (n, g) { return n + g.cards; }, 0);
+    var title = one ? '「' + groups[0].topic + '」を棚上げ' : groups.length + ' つの話題を棚上げ';
+    shelve.innerHTML = '<form>' + (one ? '<p class="ppj">' + mark(groups[0].pj) + esc(groups[0].pj.look.name) + '</p>' : '') + '<h2 id="shelve-title">' + esc(title) + 'する</h2>'
+      + '<p class="note">' + (one ? 'この話題' : 'これらの話題') + 'のカード ' + cards + ' 件を、件数・通知・期限から外します。担当のエージェントにも、棚上げしたことが届きます。</p>'
+      + '<ul class="tps">' + groups.map(function (g) {
+        var more = g.rest.length - 3;
+        if (one && !g.rest.length) return '';
+        return '<li>' + (one ? '' : '<p class="tp">' + mark(g.pj) + esc(g.topic) + '<span>' + g.cards + ' 件</span></p>')
+          + (g.rest.length ? '<p class="rest">選んでいない ' + g.rest.length + ' 件も、同じ話題なので一緒に棚上げします</p><ul>' + g.rest.slice(0, 3).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + (more > 0 ? '<li>ほか ' + more + ' 件</li>' : '') + '</ul>' : '') + '</li>';
+      }).join('') + '</ul>'
+      + (others ? '<p class="note">選んだ作業のうち ' + others + ' 件は、質問箱のカードではないか、もう外してあるので、そのまま残します。</p>' : '')
       + '<label>理由<textarea name="reason" rows="2" required maxlength="500" placeholder="例: 来月の試食会の準備を先にするため"></textarea></label>'
       + '<fieldset><legend>戻す時期</legend><label><input type="radio" name="when" value="date" checked>日付を指定</label><input type="date" name="date" required aria-label="戻す日" min="' + ymd(1) + '" value="' + ymd(30) + '">'
       + '<label><input type="radio" name="when" value="hand">自分が戻すまで</label></fieldset>'
@@ -412,10 +462,19 @@
       e.preventDefault();
       var reason = form.reason.value.trim();
       if (!reason) { form.reason.setCustomValidity('理由を入力してください'); form.reason.reportValidity(); return; }
-      put('api/shelf', { id: r.project, topic: r.topic, reason: reason, until: form.when.value === 'date' ? form.date.value : null }).then(function () {
-        shelve.close();
-        say('「' + r.topic + '」を棚上げしました。「外した作業」から戻せます');
-      }, function () { say('棚上げできませんでした。もう一度押してください'); });
+      var until = form.when.value === 'date' ? form.date.value : null, go = form.querySelector('[type=submit]');
+      go.disabled = true;
+      // 途中でキャンセルしたら、残りは送らない。そのあと別の話題の窓を開いていても、その窓には触らない
+      var live = function () { return shelve.open && form.isConnected; };
+      putEach('api/shelf', groups, function (g) { return { id: g.project, topic: g.topic, reason: reason, until: until }; }, live).then(reread).then(function () {
+        if (groups.length) { say(total - groups.length + ' つの話題は棚上げしました。キャンセルしたので、残りの ' + groups.length + ' つはそのままです'); return; }
+        if (live()) shelve.close();
+        say(title + 'しました。「外した作業」から戻せます');
+      }, function () {
+        go.disabled = false;
+        say((one ? '' : '残りの ' + groups.length + ' つを') + '棚上げできませんでした。もう一度押してください');
+        reread();
+      });
     });
     shelve.showModal();
     form.reason.focus();
@@ -427,6 +486,9 @@
     $('cbN').textContent = picked.size;
     bar.classList.toggle('on', picked.size > 0);
     bar.classList.toggle('has', picked.size > 0);
+    var list = pickedRows();
+    $('cbAway').textContent = list.length && list.every(out) ? '戻す' : '明日まで外す';
+    $('cbShelve').hidden = !list.some(canShelve);
   }
   function togglePick(id) {
     if (!id) return;
@@ -434,6 +496,13 @@
     syncPicked();
   }
   function pickedRows() { return all.filter(function (r) { return picked.has(r.id); }); }
+  // キーとボタンは、まとめて選んでいればその全部に、いなければ今の 1 件に当てる
+  function targets() { return picked.size ? pickedRows() : [row(sel)].filter(Boolean); }
+  function awayMany() {
+    var list = pickedRows(), rest = list.filter(function (r) { return !out(r); });
+    if (rest.length) putAway(rest); else if (list.length) bringBack(list);
+  }
+  function unpick(list) { list.forEach(function (r) { picked.delete(r.id); }); syncPicked(); }
   function clearPick() { picked.clear(); syncPicked(); }
   function copyPicked() {
     var list = pickedRows();
@@ -555,8 +624,9 @@
     open: function () { openInbox(row(sel)); },
     chat: function (v) { put('api/chat', { number: Number(v) }).catch(function () { say('Orca でチャットを開けませんでした'); }); },
     away: function () { toggleAway(row(sel)); },
-    shelve: function () { openShelve(row(sel)); },
-    awayMany: function () { var list = pickedRows().filter(function (r) { return !out(r); }); clearPick(); setAway(list, true); },
+    shelve: function () { openShelve([row(sel)]); },
+    shelveMany: function () { openShelve(pickedRows()); },
+    awayMany: awayMany,
     copy: copyPicked,
     clear: clearPick,
     cancel: function () { shelve.close(); },
@@ -600,7 +670,7 @@
     else if (key === 'Escape') { if (pane.classList.contains('on')) sheetClose(); else clearPick(); }
     else if (key === '/') toggleCmd(true);
     else if (/^[1-5]$/.test(key)) setFilter(FILTERS[key - 1][0]);
-    else if (key === 'z') { if (e.shiftKey) openShelve(row(sel)); else if (!e.repeat) toggleAway(row(sel)); }
+    else if (key === 'z') { if (e.shiftKey) openShelve(targets()); else if (e.repeat) return; else if (picked.size) awayMany(); else toggleAway(row(sel)); }
     else if (key === 'x') togglePick(sel);
     else if (key === 's') onlyKey();
     else if (key === 'o') { if (row(sel) && !e.repeat) toggleEye(row(sel).project); }

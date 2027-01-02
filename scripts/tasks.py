@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -65,6 +66,20 @@ def short(text, limit=SHORT):
     head = re.split("[：:]", text)[0].strip()
     text = head if 4 <= len(head) <= limit else text
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+# 記録の形が違うときに起きる例外。その案件だけを飛ばす
+BAD_DATA = (AttributeError, KeyError, TypeError, ValueError, OverflowError)
+
+
+def strings(value):
+    return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
+
+
+def unread(name, error):
+    """読めなかった案件の名前を返し、理由をログに残す。"""
+    print(f"{name} の作業を読めません: {error!r}", file=sys.stderr, flush=True)
+    return name
 
 
 def row(rid, title, state, tag, updated, reason, **more):
@@ -279,23 +294,29 @@ def card_rows(page, seen):
             groups.append((c["id"], c["title"], [c], None))
             continue
         heading = c["section"] or c["topic"]
-        if heading not in looks:
-            looks[heading] = []
-            groups.append(("look:" + heading, re.sub(r"【[^】]*】", "", heading).strip() or c["topic"], looks[heading], None))
-        looks[heading].append(c)
-    groups += [("shelf:" + s["topic"], s["topic"], s["cards"], {"reason": s["reason"], "until": s["until"]}) for s in page["shelf"] if s["cards"]]
+        # 棚上げは話題ごとなので、1 つの節に話題が 2 つあれば行も分ける
+        place = (c["topic"], heading)
+        if place not in looks:
+            looks[place] = []
+            # 行の ID は案の枚数で変えない。1 枚に答えただけで、外した記録と選択が外れてしまう
+            groups.append((f"look:{c['topic']}:{heading}", re.sub(r"【[^】]*】", "", heading).strip() or c["topic"], looks[place], None))
+        looks[place].append(c)
+    # カードを全部片付けた話題も出す。出さないと戻せない
+    groups += [("shelf:" + s["topic"], s["topic"], s["cards"], s) for s in page["shelf"]]
     rows = []
     for rid, title, cards, shelf in groups:
-        look = all(c["kind"] == "look" for c in cards)
+        look = bool(cards) and all(c["kind"] == "look" for c in cards)
         one = cards[0] if len(cards) == 1 else None
         title = one["title"] if one and not shelf else title
-        first = next((c for c in cards if c["urgent"]), cards[0])
-        rows.append(row(f"card:{page['id']}:{one['id'] if one and not shelf else rid}", title, "owner",
-                        ("見て OK" if look else "答え待ち") + ("" if one else f" {len(cards)} 件"),
-                        min(seen[c["id"]] for c in cards), (one or {}).get("context") or "質問箱で、答えを待っています", kind="card", name=title,
+        first = next((c for c in cards if c["urgent"]), cards[0] if cards else {"id": "", "kind": ""})
+        since = min((seen[c["id"]] for c in cards), default=(shelf or {}).get("at") or iso(time.time()))
+        rows.append(row(f"card:{page['id']}:{rid}", title, "owner",
+                        ("見て OK" if look else "答え待ち") + ("" if one else f" {len(cards)} 件") if cards else "カードなし",
+                        since, (one or {}).get("context") or "質問箱で、答えを待っています", kind="card", name=title,
                         asks=[{"text": c["title"], "card": c["id"]} for c in cards],
-                        card=first["id"], look=first["kind"] == "look", topic=cards[0]["topic"], shelf=shelf,
-                        returned=cards[0]["topic"] in page["returned"], urgent=any(c["urgent"] for c in cards)))
+                        card=first["id"], look=first["kind"] == "look", topic=shelf["topic"] if shelf else first["topic"],
+                        shelf={"reason": shelf["reason"], "until": shelf["until"]} if shelf else None,
+                        returned=next((page["returned"][c["id"]] for c in cards if c["id"] in page["returned"]), ""), urgent=any(c["urgent"] for c in cards)))
     return rows
 
 
@@ -330,7 +351,7 @@ def tree_rows(tree, heads, live):
                 f"PR を出していないブランチです。マージしていないコミットが {tree['ahead']} 件あります", **base)]
 
 
-def file_rows(path):
+def file_rows(path, page_id):
     """別のツールが作った行。質問箱のカードの行は、質問箱から作るので読み飛ばす。形の違う行も読み飛ばす。"""
     rows = []
     found = load(path, [])
@@ -342,7 +363,7 @@ def file_rows(path):
             continue
         text = {k: str(r.get(k) or "") for k in ("title", "name", "tag", "reason", "issue", "url", "work", "repo")}
         url = text["url"] if text["url"].startswith(("https://", "http://")) else ""
-        rows.append(row(f"file:{r['id']}", text["title"] or text["name"], r["state"], text["tag"], str(r["updated"]), text["reason"],
+        rows.append(row(f"file:{page_id}:{r['id']}", text["title"] or text["name"], r["state"], text["tag"], str(r["updated"]), text["reason"],
                         kind="issue" if url else "note", name=text["name"], issue=text["issue"] if url else "", url=url,
                         asks=[{"text": str(a.get("text") or "")} for a in asks], work=text["work"], repo=text["repo"]))
     return rows
@@ -356,7 +377,7 @@ def item_rows(bot, items, cards):
         asked = str((i.get("question") or {}).get("text") or "")
         if state == "owner" and any(c in asked for c in cards):
             continue
-        rows.append(row(f"item:{i['number']}", str(i["title"]), state, tag, iso(at / 1000), reason, kind="item", bot=bot,
+        rows.append(row(f"item:{bot}:{i['number']}", str(i["title"]), state, tag, iso(at / 1000), reason, kind="item", bot=bot,
                         number=i["number"], goal=botitems.plain(i.get("doneMeans"))))
     return rows
 
@@ -386,10 +407,10 @@ class Tasks:
                 continue  # 同じフォルダの 2 つ目のページ
             folders.add(page["root"])
             conf = given.get(page["root"]) or {}
-            plan[page["id"]]["bots"] = [b for b in conf.get("bots") or [] if isinstance(b, str)]
+            plan[page["id"]]["bots"] = strings(conf.get("bots"))
             main = self.repos.main_of(page["root"])
-            repos = [os.path.realpath(os.path.expanduser(r)) for r in conf.get("repos") or ([main] if main else [])]
-            if conf.get("rows"):
+            repos = [os.path.realpath(os.path.expanduser(r)) for r in strings(conf.get("repos")) or ([main] if main else [])]
+            if isinstance(conf.get("rows"), str) and conf["rows"]:
                 plan[page["id"]]["rows"] = os.path.expanduser(conf["rows"])
             else:
                 plan[page["id"]]["repos"] = [r for r in repos if r not in taken and os.path.isdir(r)]
@@ -404,36 +425,50 @@ class Tasks:
         homes = {bot: first[root] for bot, root in self.items.homes_of(sorted(first)).items() if root in first}
         homes.update({bot: page_id for page_id, x in plan.items() for bot in x["bots"]})
         cards = [c["id"] for page in pages for c in page["cards"] + [c for s in page["shelf"] for c in s["cards"]] if len(c["id"]) > 5]
-        mine, alone = {}, []
+        mine, alone, broken = {}, [], []
         for bot, items in self.items.now().items():
-            rows = item_rows(bot, items, cards)
+            try:
+                rows = item_rows(bot, items, cards)
+            except BAD_DATA as e:
+                broken.append(unread(bot, e))
+                continue
             home = homes.get(bot)
             if rows and not home:
                 home = "bot:" + bot
                 alone.append({"id": home, "name": bot, "url": "", "root": "", "alive": False, "now": {"text": "", "at": None, "done": []}})
             mine.setdefault(home, []).extend(rows)
-        return mine, alone
+        return mine, alone, broken
+
+    def _rows(self, page, plan, repos, live, titles):
+        """1 つの質問箱のページの行。ボットの Items は含まない。"""
+        ids = [c["id"] for c in page["cards"] + [c for s in page["shelf"] for c in s["cards"]]]
+        rows = card_rows(page, self.seen.times(page["id"], page["root"], page["page"], ids)) + note_rows(page)
+        if plan["rows"]:
+            # 別のツールも Items を行にしていることがある
+            rows += [r for r in file_rows(plan["rows"], page["id"]) if r["title"] not in titles]
+        for got in (repos.get(path) for path in plan["repos"]):
+            if got:
+                heads = None if got["prs"] is None or got["closed"] is None else {r["branch"] for r in got["prs"]} | set(got["closed"])
+                rows += (got["issues"] or []) + (got["prs"] or []) + [r for t in got["trees"] for r in tree_rows(t, heads, live)]
+        return rows
 
     def now(self, pages, live, away, off=()):
         """pages は portal.py の pages_of が返すページ。live は作業ツリーのフォルダごとのエージェント。away は外した行と、戻す時刻。off は表で隠した案件の ID。"""
         plan = self._plan(pages)
         repos, loading = self.repos.now(sorted({r for x in plan.values() for r in x["repos"]}))
-        items, alone = self._bots(pages, plan)
+        items, alone, broken = self._bots(pages, plan)
         titles = {r["title"] for found in items.values() for r in found}
         rows = []
         for page in pages:
-            ids = [c["id"] for c in page["cards"] + [c for s in page["shelf"] for c in s["cards"]]]
-            mine = card_rows(page, self.seen.times(page["id"], page["root"], page["page"], ids)) + note_rows(page)
-            if plan[page["id"]]["rows"]:
-                # 別のツールも Items を行にしていることがある
-                mine += [r for r in file_rows(plan[page["id"]]["rows"]) if r["title"] not in titles]
-            for path in plan[page["id"]]["repos"]:
-                got = repos.get(path)
-                if got:
-                    heads = None if got["prs"] is None or got["closed"] is None else {r["branch"] for r in got["prs"]} | set(got["closed"])
-                    mine += (got["issues"] or []) + (got["prs"] or []) + [r for t in got["trees"] for r in tree_rows(t, heads, live)]
+            # 1 つの案件の記録が壊れていても、ほかの案件の行は出す
+            try:
+                mine = self._rows(page, plan[page["id"]], repos, live, titles)
+            except BAD_DATA as e:
+                broken.append(unread(page["name"], e))
+                mine = []
             mine += items.get(page["id"], [])
             rows += [{**r, "project": page["id"], "away": away.get(r["id"])} for r in mine]
         rows += [{**r, "project": p["id"], "away": away.get(r["id"])} for p in alone for r in items[p["id"]]]
         return {"checked": iso(time.time()), "loading": loading, "failed": sorted(r["name"] for r in repos.values() if r["failed"]),
+                "broken": [p["name"] for p in pages if p["broken"]] + broken,
                 "projects": [{**{k: p[k] for k in ("id", "name", "url", "root", "alive", "now")}, "off": p["id"] in off} for p in pages + alone], "rows": rows}

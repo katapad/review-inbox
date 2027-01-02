@@ -253,6 +253,7 @@
       rec.topic = topicEl && topicEl.dataset.reviewTopic.trim() || shortSection(rec.sectionTitle).trim();
       // 片付けた欄から出したカードは、ページのファイルでは欄の中のままで、サーバーは話題に数えない
       if (node.closest('.rh-lifted')) rec.topic = '';
+      rec.ownTopic = rec.topic;
       Array.prototype.forEach.call(node.querySelectorAll('.rh-shots figure'), function (fig) {
         var img = fig.querySelector('img');
         if (!img) return;
@@ -592,7 +593,7 @@
     if (!rec.defaultOpt) return '';
     // 棚上げ中と、棚上げのあいだに過ぎた期限では、担当は進まない（deadlines.py と同じ）
     if (rec.shelved) return '棚上げ中なので、返事が無くても' + lead(rec.agentName) + nameJoin(rec.agentName) + 'は進めません';
-    if (backAt[rec.topic] && Date.parse(rec.dueAt) <= Date.parse(backAt[rec.topic]))
+    if (Date.parse(rec.dueAt) <= Date.parse(backOf(rec)))
       return '棚上げのあいだに期限が過ぎました。返事があるまで' + lead(rec.agentName) + nameJoin(rec.agentName) + 'は進めません';
     var valid = rec.kind === 'decide' && rec.options.some(function (o) { return o.letter === rec.defaultOpt; });
     var zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(rec.dueAt);
@@ -908,7 +909,7 @@
   // 話題ごとに、まだ答えていない数・通知・期限から外す。カードは消さず、ページの下の「棚上げ中」から見られる。
   // 棚上げした話題はサーバーが持つ（<キー>.shelf.json）。開いた直後にちらつかないよう、手元にも控えを持つ
   var shelf = [];       // 棚上げ中の話題 { topic, reason, until, at }
-  var backAt = dict();  // 棚上げから戻った話題 → 戻った時刻
+  var backs = [];       // 棚上げから戻った話題
   var shelfSig = '';
   var shelfReady = false; // サーバーが棚上げに対応しているか。古い serve.py では、棚上げのボタンを出さない
   var peeking = dict(); // 棚上げ中のまま、カードを表示している話題
@@ -924,19 +925,36 @@
   function setShelf(list) {
     var sig = JSON.stringify(list);
     if (shelfReady && sig === shelfSig) return;
+    var first = !shelfReady;
     shelfReady = true;
     shelfSig = sig;
     store('shelf', list);
     applyShelf(list);
+    // 手元に控えが無いまま、棚上げ中のカードを指して開いたとき。開いたあとで棚上げ中だと分かっても、カードは出したままにする
+    if (first && linked && linked.shelved && !peeking[linked.topic]) scrollToCard(linked, true);
+  }
+  // カードを止めている、棚上げ中の話題の名前。serve.py の _held_by と同じ決め方にする。
+  // 見出しの言葉が変わっても止まったままになるよう、話題の名前より先に、棚上げしたときのカードの ID で見る
+  function heldBy(r) {
+    var s = shelf.filter(function (x) { return (x.cards || []).indexOf(r.id) >= 0; })[0] || shelf.filter(function (x) { return x.topic === r.ownTopic; })[0];
+    return s ? s.topic : '';
+  }
+  // 棚上げから戻った時刻。棚上げしたことが無ければ空
+  function backOf(r) {
+    return backs.filter(function (x) { return x.topic === r.ownTopic || (x.cards || []).indexOf(r.id) >= 0; }).map(function (x) { return x.back; }).sort().pop() || '';
   }
   function applyShelf(list) {
-    shelf = list.filter(function (s) { return !s.back && inTopic(s.topic).length; });
-    backAt = dict();
-    list.forEach(function (s) { if (s.back) backAt[s.topic] = s.back; });
+    // カードを全部片付けた話題も出す。出さないと戻せず、あとから足したカードが気付かないうちに隠れる
+    shelf = list.filter(function (s) { return !s.back; });
+    backs = list.filter(function (s) { return s.back; });
     var on = dict();
     shelf.forEach(function (s) { on[s.topic] = true; });
     Object.keys(peeking).forEach(function (t) { if (!on[t]) delete peeking[t]; });
-    recs.forEach(function (r) { r.shelved = !r.past && !!on[r.topic]; });
+    recs.forEach(function (r) {
+      var held = r.past ? '' : heldBy(r);
+      r.topic = held || r.ownTopic;
+      r.shelved = !!held;
+    });
     repaintAll();
     paintShelf();
     updateInView();
@@ -999,7 +1017,7 @@
   }
   function paintShelfBox() {
     // 画面を動かすたびに呼ばれるので、変わったときだけ作り直す（ボタンのフォーカスを保つ）
-    var sig = JSON.stringify(shelf.map(function (s) { return [s, !!peeking[s.topic], waiting(inTopic(s.topic)).length]; }));
+    var sig = JSON.stringify(shelf.map(function (s) { return [s, !!peeking[s.topic], inTopic(s.topic).length, waiting(inTopic(s.topic)).length]; }));
     if (shelfBox.getAttribute('data-sig') === sig) return;
     shelfBox.setAttribute('data-sig', sig);
     shelfBox.hidden = !shelf.length;
@@ -1019,14 +1037,15 @@
           el('p', { className: 'rh-shelf-reason', text: s.reason || '' })
         ]),
         el('div', { className: 'rh-shelf-acts' }, [
-          button(noun() + (peeking[s.topic] ? 'を隠す' : 'を表示'), '', function () {
+          !inTopic(s.topic).length ? null : button(noun() + (peeking[s.topic] ? 'を隠す' : 'を表示'), '', function () {
             if (peeking[s.topic]) { delete peeking[s.topic]; paintShelf(); } else scrollToCard(inTopic(s.topic)[0], true);
           }),
           button('理由と日付を変更', '', function () { openShelfDialog(s.topic, s); }),
           button('今すぐ戻す', ' rh-shelf-go', function () {
+            var first = inTopic(s.topic)[0];
             putShelf({ topic: s.topic, back: true }).then(function () {
               toast('「' + s.topic + '」を戻しました');
-              scrollToCard(inTopic(s.topic)[0], true);
+              if (first) scrollToCard(first, true);
             }, function () { toast('戻せませんでした。もう一度押してください'); });
           })
         ])
@@ -2389,8 +2408,11 @@
       var ids = m[1].split(',').map(safeDecode).filter(function (id, i, all) { return id != null && has(byId, id) && all.indexOf(id) === i; });
       if (ids.length >= 2) return { type: 'compare', ids: ids.slice(0, MAX_COMPARE) };
     }
+    var id = safeDecode(h);
+    if (id && has(byId, id)) return { type: 'card', rec: byId[id] };
     return null;
   }
+  var linked = null;  // 「#カードの ID」で開いたカード
   var pushedLen = 0; // 開いたときの履歴の長さ。動く見本の中で移った分を、閉じるときにまとめて戻るため
   function navigate(hash, push) {
     var url = location.pathname + location.search + hash;
@@ -2413,6 +2435,13 @@
     }
     if (overlay && !was) lockPage(true);
     if (!overlay && was) { lockPage(false); restoreFocus(); }
+    if (r && r.type === 'card') {
+      // 同じカードをもう一度指されたときも移れるよう、# は使ったら消す。ページを読み直したときに、見ていた所から離れないためでもある
+      history.replaceState(history.state, '', location.pathname + location.search);
+      linked = r.rec;
+      reveal(linked);
+      scrollToCard(linked, true);
+    }
     if (routeDone) { var f = routeDone; routeDone = null; f(); }
   }
   function closeOverlay() {

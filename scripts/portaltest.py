@@ -265,7 +265,7 @@ else:
         items = {r["number"]: (r["state"], r["tag"]) for r in rows.values() if r["kind"] == "item"}
         check("ボットの Items も、通知先の質問箱の案件に並ぶ。続きのページも読む", items == {1: ("owner", "返事待ち"), 2: ("running", "作業中"), 3: ("stuck", "進行中のまま"),
               4: ("others", "ほかを待っている"), 5: ("stuck", "予定"), 6: ("owner", "返事待ち")}, str(items))
-        r = rows.get("item:1") or {}
+        r = rows.get("item:店番:1") or {}
         check("返事を待っている Items には、聞いていることと、聞いた日が入る", r.get("reason") == "棚を替える？\n- 替える" and r["updated"].startswith("2026-11-18") and r["name"] == "棚の並べ方", str(r))
         lone = [(r["project"], r["title"]) for r in got["rows"] if r["kind"] == "item" and r["project"] != f"{live}/index.html"]
         check("質問箱の無いボットは、ボットの名前の案件になる", lone == [("bot:配達係", "自転車の点検")] and any(p["id"] == "bot:配達係" and p["name"] == "配達係" for p in got["projects"]), str(lone))
@@ -318,19 +318,24 @@ else:
         with open(os.path.join(config, "tasks.json"), "w", encoding="utf-8") as f:
             json.dump({"inboxes": {live: {"rows": os.path.join(base, "rows.json")}}}, f)
         rows = table()[1]
-        check("別のツールの行を指定すると、GitHub の代わりにその行が並ぶ。Items と同じ題の行は出さない", [r["name"] for i, r in rows.items() if i.startswith("file:")] == ["オーブン", "7"] and not rows["file:6"]["url"]
+        check("別のツールの行を指定すると、GitHub の代わりにその行が並ぶ。Items と同じ題の行は出さない", [r["name"] for i, r in rows.items() if i.startswith("file:")] == ["オーブン", "7"] and not rows[f"file:{live}/index.html:6"]["url"]
               and not any(i.startswith("komugi") for i in rows) and card in rows, str(list(rows)))
         with open(os.path.join(config, "tasks.json"), "w", encoding="utf-8") as f:
             json.dump({"inboxes": {dead: {"repos": [live], "bots": ["配達係"]}}}, f)
         got = table()[0]
-        check("ボットの作業を並べる案件を、設定で決められる", [r["project"] for r in got["rows"] if r["id"] == "item:7"] == [f"{dead}/index.html"] and len(got["projects"]) == 4)
+        check("ボットの作業を並べる案件を、設定で決められる", [r["project"] for r in got["rows"] if r["id"] == "item:配達係:7"] == [f"{dead}/index.html"] and len(got["projects"]) == 4)
         check("別の場所のリポジトリを質問箱に付けられる", any(r["id"] == "komugi/shop#1" for r in got["rows"]))
 
         import tasks
         look = lambda i, section: {"id": i, "title": "案 " + i, "kind": "look", "urgent": False, "topic": "袋", "section": section, "context": ""}  # noqa: E731
-        page = {"id": "p", "shelf": [], "returned": [], "cards": [look("b1", "【袋】紙袋の 2 案から選ぶ"), look("b2", "【袋】紙袋の 2 案から選ぶ"), look("b3", "【袋】"),
+        page = {"id": "p", "shelf": [], "returned": {}, "cards": [look("b1", "【袋】紙袋の 2 案から選ぶ"), look("b2", "【袋】紙袋の 2 案から選ぶ"), look("b3", "【袋】"),
                                                                   {**look("b4", "【袋】"), "title": "袋を変える日", "kind": "decide", "context": "紙袋の在庫は 3 日分"}]}
         got = [(r["title"], r["tag"], r["reason"]) for r in tasks.card_rows(page, {c["id"]: "2026-12-01T00:00:00Z" for c in page["cards"]})]
+        ids = [r["id"] for r in tasks.card_rows(page, {c["id"]: "2026-12-01T00:00:00Z" for c in page["cards"]})]
+        fewer = [r["id"] for r in tasks.card_rows({**page, "cards": page["cards"][1:]}, {c["id"]: "2026-12-01T00:00:00Z" for c in page["cards"]})]
+        check("見た目の案に 1 枚だけ答えても、行の ID は変わらない", ids == fewer and len(set(ids)) == 3, str([ids, fewer]))
+        mixed = {**page, "cards": [look("m1", "【袋】同じ節"), {**look("m2", "【袋】同じ節"), "topic": "箱"}]}
+        check("1 つの節に話題が 2 つあれば、行を分ける", [(r["topic"], len(r["asks"])) for r in tasks.card_rows(mixed, {"m1": "2026-12-01T00:00:00Z", "m2": "2026-12-01T00:00:00Z"})] == [("袋", 1), ("箱", 1)])
         check("見た目の案は、節ごとに 1 行にまとめる。決めるカードの行には、カードの状況を出す", got == [("紙袋の 2 案から選ぶ", "見て OK 2 件", "質問箱で、答えを待っています"),
               ("案 b3", "見て OK", "質問箱で、答えを待っています"), ("袋を変える日", "答え待ち", "紙袋の在庫は 3 日分")], str(got))
         check("質問箱のカードで聞いている Items は、カードの行があるので出さない", [r["number"] for r in tasks.item_rows("店番", shop_items, ["topping-choice"])] == [1, 2, 3, 4, 5])
@@ -359,6 +364,53 @@ else:
         ages = [round((time.time() - tasks.seconds_of(t)) / 86400) for t in got.values()]
         check("カードが入った日は、控えと ID の月日から見積もる。まだ無かった日と、古すぎる日付は使わない", ages[0] == 10 and abs(ages[1] - 4) <= 1 and ages[2:] == [0, 0], str(ages))
 
+        # 棚上げ中の話題のカードに全部答えたとき
+        answers, now_path = (os.path.join(dead, "_review", "feedback", "inbox-dead" + x) for x in (".json", ".now.json"))
+        with open(answers, encoding="utf-8") as f:
+            kept = f.read()
+        call("PUT", "/api/shelf", {"id": f"{dead}/index.html", "topic": "配達", "reason": "試食会が先", "until": None})
+        with open(answers, "w", encoding="utf-8") as f:
+            json.dump({"items": [{"id": i, "判断": "A"} for i in ("a1", "a2", "a3")]}, f)
+        gone = lambda: next((r for r in table()[0]["rows"] if r["id"] == f"card:{dead}/index.html:shelf:配達"), {})  # noqa: E731
+        r = gone()
+        check("カードが残っていない話題も、棚上げ中の行に出る", r.get("tag") == "カードなし" and r.get("topic") == "配達" and r.get("card") == "", str(r))
+        check("カードが残っていなくても、表から戻せる", call("PUT", "/api/shelf", {"id": f"{dead}/index.html", "topic": "配達", "back": True})[0] == 200
+              and not gone())
+
+        # 1 つの案件の記録が壊れているとき
+        with open(answers, "w", encoding="utf-8") as f:
+            f.write("[1]")
+        got, rows = table()
+        check("答えの記録が壊れた案件だけを飛ばし、読めないと伝える", got["broken"] == [page_of(dead)["name"]] and page_of(dead)["broken"] and card in rows, str(got["broken"]))
+        with open(answers, "w", encoding="utf-8") as f:
+            f.write(kept)
+        old_now = open(now_path, encoding="utf-8").read() if os.path.exists(now_path) else "{}"
+        for bad in ('{"stuck": 5, "done": 5}', "[]"):
+            with open(now_path, "w", encoding="utf-8") as f:
+                f.write(bad)
+            check(f"いましていることの記録が壊れていても、カードは出す: {bad}", page_of(dead)["left"] == 2 and table()[0]["broken"] == [])
+        with open(now_path, "w", encoding="utf-8") as f:
+            f.write(old_now)
+        with open(os.path.join(config, "tasks.json"), "w", encoding="utf-8") as f:
+            json.dump({"inboxes": {dead: {"repos": [5], "rows": 5, "bots": 5}}}, f)
+        check("表の設定の形が違っても、表は出る", card in table()[1])
+        os.replace(os.path.join(config, "tasks.json"), os.path.join(config, "tasks.old"))
+
+        def raw(method, path, body=None, **headers):
+            req = urllib.request.Request(f"http://127.0.0.1:{PORTAL}{path}", data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        evil = {"Host": f"evil.example:{PORTAL}"}
+        codes = [raw("GET", "/api/tasks", **evil), raw("GET", "/", **evil), raw("PUT", "/api/off", {"id": "x", "off": True}, **evil), raw("POST", "/api/focus", {"url": "http://127.0.0.1/"}, **evil)]
+        check("知らない名前で届いた頼みは、全部断る", codes == [403] * 4, str(codes))
+        code = raw("POST", "/api/focus", {"url": f"http://127.0.0.1:{SERVE}/index.html"}, Origin="https://evil.example")
+        check("ほかのサイトから送られた頼みは断る", code == 403, str(code))
+        codes = [raw("GET", "/api/tasks", Host=f"localhost:{PORTAL}"), raw("PUT", "/api/off", {"id": "x", "off": False}, Origin=f"http://127.0.0.1:{PORTAL}")]
+        check("localhost と、ポータルの画面からの頼みは受ける", codes == [200, 200], str(codes))
+
         order = [f"{dead}/index.html", f"{live}/index.html"]
         code, _ = call("PUT", "/api/order", {"order": order})
         _, state = call("GET", "/api/state")
@@ -374,6 +426,8 @@ else:
         check("開く質問箱の頼みを受ける", code == 200 and state["focus"]["seq"] == 1 and state["focus"]["url"] == target, str(state.get("focus")))
         code, _ = call("POST", "/api/focus", {"url": "file:///etc/passwd"})
         check("http でない URL は断る", code == 400, str(code))
+        codes = [call("POST", "/api/focus", {"url": u})[0] for u in ("http://127.0.0.1:999999/", "http://127.0.0.1:x/", "http://[")]
+        check("URL の形が違っても、応答を返して断る", codes == [400] * 3, str(codes))
 
         r = subprocess.run([sys.executable, os.path.join(live, "_review", "serve.py"), "--open-tab", target], env=env,
                            capture_output=True, text=True, timeout=20)
@@ -383,10 +437,13 @@ else:
         _, state = call("GET", "/api/state")
         age = state["focus"].get("age")
         check("頼みを受けてからの秒数を返す。閉じていたアプリが通知で開いたときに使う", isinstance(age, (int, float)) and age < 20, str(age))
+        call("POST", "/api/focus", {"url": f"http://evil.example:{SERVE}/index.html#a3"})
+        _, state = call("GET", "/api/state")
+        check("ほかの PC の住所を頼まれても、この PC の質問箱を開く", state["focus"]["url"] == f"http://127.0.0.1:{SERVE}/index.html#a3", str(state["focus"]))
         code, res = call("POST", "/api/focus", {"url": "http://127.0.0.1:52999/index.html"})
         _, state = call("GET", "/api/state")
         check("左の列に無い質問箱の頼みは断り、serve.py に Chrome で開かせる",
-              code == 200 and res.get("ok") is False and state["focus"]["seq"] == 2, str(res))
+              code == 200 and res.get("ok") is False and state["focus"]["seq"] == 3, str(res))
 
         code, html = call("GET", "/")
         check("ページにアプリの設定ファイルへのリンクがある", code == 200 and 'rel="manifest"' in html)

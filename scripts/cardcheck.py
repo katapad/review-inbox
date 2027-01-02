@@ -46,7 +46,7 @@ VAGUE = re.compile(r"(いま|今|今日|残っている|まだ)?[、の]?(決め
 RELATIVE_DAY = re.compile(r"今日|明日|昨日|きのう|今週|来週|先週")
 # 答えたかの決まりと、片付けたカードの箱の読み方は serve.py と 1 つにする（片方だけ直してずれないように）
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets"))
-from serve import VOID_TAGS as VOID, _Cards, _answered, _load, _page_key, _shelved  # noqa: E402
+from serve import VOID_TAGS as VOID, _Cards, _answered, _held_by, _load, _page_key, _shelved  # noqa: E402
 
 
 class Cards(HTMLParser):
@@ -212,8 +212,9 @@ def shelf_notes(page, text, only):
     """棚上げ中の話題に足したカード。依頼者には見えず、件数にも入らない。"""
     cards = _Cards.of(text)
     shelved = _shelved(os.path.join(os.path.dirname(os.path.abspath(page)), "_review"), _page_key(cards.key)) if cards.key else {}
-    return [f"{rid} の話題「{cards.topic(rid)}」は棚上げ中です。理由: {shelved[cards.topic(rid)].get('reason')}。"
-            "カードは依頼者に見えないので、いま決めてもらう必要があるかを確認する" for rid in only if cards.topic(rid) in shelved]
+    held = {rid: _held_by(shelved, rid, cards.topic(rid)) for rid in only}
+    return [f"{rid} の話題「{topic}」は棚上げ中です。理由: {shelved[topic].get('reason')}。"
+            "カードは依頼者に見えないので、いま決めてもらう必要があるかを確認する" for rid, topic in held.items() if topic]
 
 
 def now_notes(page, key):

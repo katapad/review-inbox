@@ -35,13 +35,13 @@ import sys
 import threading
 import time
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "assets"))
-from serve import (OPEN_TAB, _answered, _card_info, _page_key, _project_of, _put_shelf, _shelf, _write_atomic,  # noqa: E402
+from serve import (OPEN_TAB, _answered, _card_info, _page_key, _project_of, _held_by, _host_ok, _put_shelf, _shelf, _write_atomic,  # noqa: E402
                    port_open, run_info)
 from upgrade import running  # noqa: E402
 from keepalive import temporary  # noqa: E402
@@ -222,7 +222,7 @@ def today_done(now):
     """今日終わったこと。時刻は UTC で残してあるので、この PC の日付に直して比べる。"""
     today = datetime.date.today()
     out = []
-    for row in now.get("done") or []:
+    for row in now["done"] if isinstance(now.get("done"), list) else []:
         try:
             at = datetime.datetime.fromisoformat(str(row["at"]).replace("Z", "+00:00"))
             if at.astimezone().date() == today:
@@ -233,48 +233,56 @@ def today_done(now):
 
 
 def pages_of(root, info, pages):
-    """root のすぐ下の、data-review-key のあるページ。まだ答えていないカードは、棚上げ中の話題とそれ以外に分ける。"""
+    """root のすぐ下の、data-review-key のあるページ。まだ答えていないカードは、棚上げ中の話題とそれ以外に分ける。
+    記録が壊れていて読めないページは、broken を True にして、カードなしで返す。1 つの案件のために、ほかの案件まで止めない。"""
     out = []
     for path in sorted(glob.glob(os.path.join(glob.escape(root), "*.html"))):
         page = pages.read(path)
         if not page:
             continue
-        key, cards = page["key"], page["cards"]
-        review_dir = os.path.join(root, "_review")
-        answers = os.path.join(review_dir, "feedback", key + ".json")
-        now_path = os.path.join(review_dir, "feedback", key + ".now.json")
-        done = _answered(load_json(answers, {}).get("items") or [])
-        waiting = [{"id": rid, "title": c.title, "kind": c.kind, "urgent": c.urgent, "topic": c.topic, **page["about"].get(rid, {"section": "", "context": ""})}
-                   for rid, c in cards.items() if rid not in done]
-        shelf = _shelf(review_dir, key)
-        held = {topic for topic, entry in shelf.items() if not entry["back"]}
-        left = [c for c in waiting if c["topic"] not in held]
-        now = load_json(now_path, {})
-        now = now if isinstance(now, dict) else {}
         name = os.path.basename(path)
-        out.append({
-            "id": f"{root}/{name}",
-            "name": page["name"],
-            "root": root,
-            "page": name,
-            "url": url_of(info["port"]) + name,
-            "port": info["port"],
-            "alive": info["alive"],
-            "left": len(left),
-            "urgent": sum(1 for c in left if c["urgent"]),
-            "cards": left,
-            "shelf": [{"topic": topic, "reason": entry.get("reason") or "", "until": entry.get("until"),
-                       "cards": [c for c in waiting if c["topic"] == topic]}
-                      for topic, entry in shelf.items() if topic in held],
-            # 戻す日が来て戻った話題。見たあとで消せるよう、自分で戻した話題とは分ける
-            "returned": [topic for topic, entry in shelf.items()
-                         if entry["due"] and any(c["topic"] == topic for c in left)],
-            "now": {"text": str(now.get("text") or ""), "at": now.get("at"),
-                    "stuck": [str(t) for t in now.get("stuck") or []],
-                    "stuckAt": now["stuckAt"] if isinstance(now.get("stuckAt"), dict) else {}, "done": today_done(now)},
-            "updated": modified(path, answers, now_path),
-        })
+        base = {"id": f"{root}/{name}", "name": page["name"], "root": root, "page": name, "url": url_of(info["port"]) + name,
+                "port": info["port"], "alive": info["alive"]}
+        try:
+            out.append({**base, "broken": False, **records_of(root, path, page)})
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            print(f"{path} の記録を読めません: {e!r}", file=sys.stderr, flush=True)
+            out.append({**base, "broken": True, "left": 0, "urgent": 0, "cards": [], "shelf": [], "returned": {},
+                        "now": {"text": "", "at": None, "stuck": [], "stuckAt": {}, "done": []}, "updated": modified(path)})
     return out
+
+
+def records_of(root, path, page):
+    """ページのまだ答えていないカード・棚上げ・いましていること。"""
+    key, cards = page["key"], page["cards"]
+    review_dir = os.path.join(root, "_review")
+    answers = os.path.join(review_dir, "feedback", key + ".json")
+    now_path = os.path.join(review_dir, "feedback", key + ".now.json")
+    done = _answered(load_json(answers, {}).get("items") or [])
+    shelf = _shelf(review_dir, key)
+    waiting, left = {topic: [] for topic, entry in shelf.items() if not entry["back"]}, []
+    for rid, c in cards.items():
+        if rid in done:
+            continue
+        held = _held_by(shelf, rid, c.topic)
+        (waiting[held] if held else left).append({"id": rid, "title": c.title, "kind": c.kind, "urgent": c.urgent, "topic": held or c.topic,
+                                                  **page["about"].get(rid, {"section": "", "context": ""})})
+    now = load_json(now_path, {})
+    now = now if isinstance(now, dict) else {}
+    return {
+        "left": len(left),
+        "urgent": sum(1 for c in left if c["urgent"]),
+        "cards": left,
+        "shelf": [{"topic": topic, "reason": shelf[topic].get("reason") or "", "until": shelf[topic].get("until"), "at": shelf[topic].get("at"),
+                   "cards": held} for topic, held in waiting.items()],
+        # 戻す日が来て戻ったカード → 棚上げしていた話題の名前。見たあとで消せるよう、自分で戻した話題とは分ける
+        "returned": {c["id"]: topic for topic, entry in shelf.items() if entry["due"] for c in left
+                     if c["topic"] == topic or c["id"] in entry["cards"]},
+        "now": {"text": str(now.get("text") or ""), "at": now.get("at"),
+                "stuck": [str(t) for t in now["stuck"]] if isinstance(now.get("stuck"), list) else [],
+                "stuckAt": now["stuckAt"] if isinstance(now.get("stuckAt"), dict) else {}, "done": today_done(now)},
+        "updated": modified(path, answers, now_path),
+    }
 
 
 class Focus:
@@ -386,11 +394,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             return None
 
-    def _local(self):
-        return self.client_address[0] in ("127.0.0.1", "::1")
+    def _ours(self):
+        """この PC の、ポータルの画面か手元のスクリプトからの頼みか。ほかのサイトを開いているブラウザからは受けない。
+        名前の向き先をこの PC に変えたサイトは Host で、ほかのサイトからの送信は Origin で見分ける。"""
+        host, origin = self.headers.get("Host"), self.headers.get("Origin")
+        return self.client_address[0] in ("127.0.0.1", "::1") and _host_ok(host) and origin in (None, f"http://{host}")
 
     def do_GET(self):
-        if not self._local():
+        if not self._ours():
             return self._send(403, b"forbidden", "text/plain")
         path = urlsplit(self.path).path
         if path == "/api/state":
@@ -480,7 +491,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._json(200, {"ok": True})
 
     def do_PUT(self):
-        if not self._local():
+        if not self._ours():
             return self._send(403, b"forbidden", "text/plain")
         path = urlsplit(self.path).path
         if path == "/api/shelf":
@@ -496,7 +507,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if not self._local():
+        if not self._ours():
             return self._send(403, b"forbidden", "text/plain")
         if urlsplit(self.path).path != "/api/focus":
             return self._json(404, {"error": "not found"})
@@ -504,13 +515,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = body.get("url") if isinstance(body, dict) else None
         if not isinstance(url, str) or not url.startswith("http://"):
             return self._json(400, {"error": "url is required"})
+        try:
+            asked = urlsplit(url)
+            port = asked.port
+        except ValueError:
+            return self._json(400, {"error": "bad url"})
         # 通知は、新しく起動した質問箱から来ることがある。一覧を読み直して、左の列にすぐ出す
         self.inboxes.forget()
-        port = urlsplit(url).port
         if not any(info["port"] == port for info in self.inboxes.roots_now().values()):
             # 左の列に無い質問箱（デモやテストの一時フォルダ）は、ポータルでは開けない。serve.py は Chrome のタブで開く
             return self._json(200, {"ok": False, "reason": "not listed"})
-        seq = self.focus.ask(url)
+        # 送られた住所のまま開かない。質問箱のポートで受けている、この PC のページだけを開く
+        seq = self.focus.ask(url_of(port) + urlunsplit(("", "", asked.path.lstrip("/"), asked.query, asked.fragment)))
         return self._json(200, {"ok": True, "seq": seq, "shown": show_app()})
 
 

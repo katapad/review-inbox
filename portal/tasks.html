@@ -33,7 +33,8 @@
 <div class="scrim" id="scrim"></div>
 <div class="cmdbar" id="cmdbar" role="region" aria-label="選んだ作業をまとめて扱う">
   <div class="cb-row"><span class="cb-n"><b id="cbN">0</b> 件を選んでいます</span>
-    <button type="button" class="cb-b p" data-away-many>明日まで外す</button><span class="cb-sep"></span>
+    <button type="button" class="cb-b p" data-away-many><span id="cbAway">明日まで外す</span><span class="kbds"><kbd>Z</kbd></span></button>
+    <button type="button" class="cb-b" id="cbShelve" data-shelve-many>話題を棚上げする<span class="kbds"><kbd>⇧Z</kbd></span></button><span class="cb-sep"></span>
     <button type="button" class="cb-b" data-copy>コピー</button>
     <button type="button" class="cb-b" data-clear>選択をやめる<span class="kbds"><kbd>Esc</kbd></span></button></div>
 </div>
@@ -57,9 +58,9 @@
     <dt><kbd>Home</kbd><kbd>End</kbd></dt><dd>最初・最後の作業に移る</dd>
     <dt><kbd>Enter</kbd></dt><dd>質問箱のカードか、GitHub を開く</dd>
     <dt><kbd>⌘0</kbd></dt><dd>質問箱からこの表に戻る</dd>
-    <dt><kbd>Z</kbd></dt><dd>明日まで外す。外した作業では、戻す</dd>
-    <dt><kbd>⇧Z</kbd></dt><dd>質問箱の話題を棚上げする</dd>
-    <dt><kbd>X</kbd></dt><dd>まとめて扱う作業を選ぶ。もう一度押すと選択をやめる。⌘ を押しながらのクリックと、空いた所のドラッグでも選べる</dd>
+    <dt><kbd>Z</kbd></dt><dd>明日まで外す。外した作業では、戻す。まとめて選んでいれば、その全部に当てる</dd>
+    <dt><kbd>⇧Z</kbd></dt><dd>質問箱の話題を棚上げする。まとめて選んでいれば、選んだカードの話題を全部棚上げする</dd>
+    <dt><kbd>X</kbd></dt><dd>まとめて扱う作業を選ぶ。もう一度押すと選択をやめる。⌘ を押しながらのクリックと、図の空いた所のドラッグでも選べる</dd>
     <dt><kbd>⌘K</kbd><kbd>/</kbd></dt><dd>作業を探す</dd>
     <dt><kbd>?</kbd></dt><dd>この一覧を開く・閉じる</dd>
   </dl>

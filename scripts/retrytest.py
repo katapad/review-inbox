@@ -160,7 +160,7 @@ try:
     r["retryAt"] = time.time()  # 60 秒待たずに、時刻が来たことにする
     (FEEDBACK / f"{KEY}.push-{OWNER}.json").write_text(json.dumps(r))
     start("60")
-    check("サーバーを立て直しても、待っていた知らせを送り直す", wait_for(lambda: sent() == ["fail", "ok"], 10), str(sent()))
+    check("サーバーを立て直しても、待っていた知らせを送り直す", wait_for(lambda: sent() == ["fail", "ok"] and "a3" in record().get("items", {}), 10), str(sent()))
     stop()
 
     # 4) 届かなかった答えの送り直しが、続けて答えている間の保留（保存が止まるのを待つ）と重なっても、保留が明けたら送る
@@ -173,7 +173,7 @@ try:
     time.sleep(1.5)
     check("続けて答えている間は、届かなかった答えも保留する", sent() == ["fail"] and "retryAt" in record(), str(sent()))
     check("保存が止まったら、担当のカードが残っていても、届かなかった答えも一緒に送る",
-          wait_for(lambda: sent() == ["fail", "ok"], 6) and {"b1", "b2"} <= set(record().get("items", {})), str(sent()))
+          wait_for(lambda: sent() == ["fail", "ok"] and {"b1", "b2"} <= set(record().get("items", {})), 6), str(sent()))
     stop()
 
     # 5) 前の送り直しの回数が残っていても、新しい答えの送信は 1 回目から数える
@@ -216,7 +216,9 @@ try:
     r["retryAt"] = time.time()
     path.write_text(json.dumps(r))
     start("60")
-    check("3 階層下の質問箱も、立て直したあとに送り直す", wait_for(lambda: sent() == ["fail", "ok"], 10), str(sent()))
+    # 記録が書かれる前に止めると、次に起動したサーバーがもう一度送る
+    check("3 階層下の質問箱も、立て直したあとに送り直す",
+          wait_for(lambda: sent() == ["fail", "ok"] and "d1" in json.loads(path.read_text()).get("items", {}), 10), str(sent()))
     stop()
 
     # 7) 答えを保存してから送るまでの待機中にサーバーが止まっても、起動し直したら送る

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -22,7 +23,8 @@ from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(REPO, "assets")]
-from serve import _card_info  # noqa: E402
+import serve  # noqa: E402
+from serve import _card_info, _put_shelf  # noqa: E402
 
 PORT = 52946
 BASE = f"http://127.0.0.1:{PORT}/"
@@ -46,11 +48,11 @@ def card(rid, title, owner="a", extra="", kind="decide"):
             f'<h3>{title}</h3><p class="rh-context">確認用</p>{body}</article>')
 
 
-def page(extra="", due=-60):
+def page(extra="", due=-60, heading="【配達】<b>配達</b>を始めるか"):
     deadline = f'data-review-default="A" data-review-due-at="{iso(due)}"'
     return f"""<!doctype html><html lang="ja" data-review-key="{KEY}"><head><meta charset="utf-8"><title>こむぎ堂の質問箱</title>
 <link rel="stylesheet" href="_review/review-hub.css"><link rel="stylesheet" href="_review/theme.css"></head><body><div data-review-bar></div>
-<section class="rh-section"><h2>【配達】<b>配達</b>を始めるか</h2><div class="rh-grid">{card("h1", "配達の範囲", extra=deadline)}{card("h2", "配達の料金")}{extra}</div></section>
+<section class="rh-section"><h2>{heading}</h2><div class="rh-grid">{card("h1", "配達の範囲", extra=deadline)}{card("h2", "配達の料金")}{extra}</div></section>
 <section class="rh-section"><h2>【店内】席を増やすか</h2><div class="rh-grid">{card("t1", "席の数", "b")}</div></section>
 <section class="rh-section"><h2>【配達】袋の見た目を選ぶ</h2><div class="rh-grid">{card("h3", "袋の色", kind="look")}</div></section>
 <section class="rh-section"><h2>そのほか</h2><div class="rh-grid">{card("o1", "看板の文字", "b", 'data-review-topic="看板 &amp; のぼり"')}{card("o2", "済んだこと", kind="report")}</div></section>
@@ -109,6 +111,11 @@ def main():
     # 片付けたカードは答えてあるものにする。答えていないと、ページが欄の外に出して件数に入れる
     write(os.path.join(feedback, KEY + ".json"), json.dumps({"key": KEY, "items": [{"id": "old", "判断": "A", "持ち主": "a", "時刻": "2026-01-01T00:00:00.000Z"}]}))
     shelf_path = os.path.join(feedback, KEY + ".shelf.json")
+    # 通知先の登録が無く、カードの ID を残していなかった頃の棚上げの記録だけがある質問箱
+    alone = os.path.join(root, "alone", "_review", "feedback", KEY + "-alone.shelf.json")
+    os.makedirs(os.path.dirname(alone))
+    write(os.path.join(root, "alone", "index.html"), page().replace(KEY, KEY + "-alone"))
+    write(alone, json.dumps({"topics": {"配達": {"reason": "x", "until": None, "at": "2026-01-01T00:00:00.000Z", "owners": ["a"]}}}))
     # 代わりのコマンド: 渡された引数を 1 行でファイルに残す
     log = os.path.join(root, "log.py")
     write(log, "#!/usr/bin/env python3\nimport sys\nname = 'mac' if '-title' in sys.argv else sys.argv[1]\n"
@@ -122,6 +129,9 @@ def main():
     server = subprocess.Popen([sys.executable, os.path.join(review, "serve.py"), str(PORT), root, "127.0.0.1"], env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def saved():
+        return json.loads(read(shelf_path))["topics"]
+
     def sent(name):
         return read(log + "." + name).splitlines()
 
@@ -134,6 +144,8 @@ def main():
         check("話題は、見出しの【】の中・【】の無い見出し・data-review-topic から決まる",
               {k: v.topic for k, v in info.items()} == {"h1": "配達", "h2": "配達", "h3": "配達", "t1": "店内", "o1": "看板 & のぼり"}, str(info))
         check("サーバーが起動する", until(ping))
+        check("通知先の登録が無い質問箱でも、前の形の棚上げの記録にカードの ID を足す",
+              until(lambda: json.loads(read(alone))["topics"]["配達"].get("cards") == ["h1", "h2", "h3"], 12), read(alone))
         tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
         bad = [{"topic": "配達", "until": tomorrow}, {"topic": "配達", "reason": " "}, {"topic": "無い話題", "reason": "x"},
                {"topic": "配達", "reason": "x", "until": datetime.date.today().isoformat()}, {"topic": "配達", "reason": "x", "until": "2月"},
@@ -219,10 +231,82 @@ def main():
 
             call("PUT", "shelf", {"topic": "配達", "reason": "期限なし", "until": None})
             check("日付なしなら、自分が戻すまで戻らない", call("GET", "shelf")[1]["topics"][0]["back"] == "")
-            write(shelf_path, "{")
-            check("棚上げの記録が壊れていたら、期限で進めない", watch("a").returncode == 2)
+            # 見出しの言葉が変わっても、止めたままにする
+            write(html, page(card("h5", "配達の人数", "c")))
+            check("あとから足したカードも、担当と一緒に記録に残る", until(lambda: {"h1", "h2", "h3", "h5"} <= set(saved()["配達"]["cards"]) and "c" in saved()["配達"]["owners"]), str(saved()))
+            watch("a")
+            write(html, page(card("h5", "配達の人数", "c"), heading="【お届け】いつから始めるか"))
+            r = watch("a")
+            check("棚上げ中に見出しを書き換えても、過ぎた期限で進まない", "期限切れ" not in r.stdout and watch("a", "--started", "h1").returncode != 0, r.stdout)
+            tab.reload()
+            box.wait_for()
+            check("ページでも隠れたままで、棚上げ中の欄は 1 つ", not one("h1").is_visible() and not one("h5").is_visible() and box.count() == 1 and "4 件" in box.inner_text(), box.first.inner_text())
+            box.locator("button", has_text="今すぐ戻す").click()
+            box.wait_for(state="detached")
+            check("戻すと、新しい見出しの話題に入る", one("h1").is_visible() and tab.locator('.rh-shelf-btn[title*="「お届け」"]').count() == 1)
+            check("戻ったあとも、止めているあいだに過ぎた期限では進まない", "期限切れ" not in watch("a").stdout)
+            write(html, page())
+
+            # 戻す日が来た話題を、別の画面で棚上げし直したあとに、古い画面から「見た」が届く
+            call("PUT", "shelf", {"topic": "配達", "reason": "もう少し先", "until": tomorrow})
+            code = call("PUT", "shelf", {"topic": "配達", "seen": True})[0]
+            check("古い画面からの「見た」では、新しい棚上げを戻さない", code == 200 and saved()["配達"].get("back", "") == "", str(saved()))
+            check("戻すかどうかは、true と false だけを受ける", call("PUT", "shelf", {"topic": "配達", "back": "false"})[0] == 400 and "back" not in saved()["配達"])
+
+            # 全部に答えて片付けた話題
+            write(os.path.join(feedback, KEY + ".json"), json.dumps({"key": KEY, "items": [
+                {"id": i, "判断": "A", "持ち主": "a", "時刻": "2026-01-01T00:00:00.000Z"} for i in ("old", "h1", "h2", "h3")]}))
+            check("棚上げ中のカードを片付けられる", sorted(call("PUT", "tidy", {"page": "/"})[1].get("moved") or []) == ["h1", "h2", "h3"])
+            tab.reload()
+            box.wait_for()
+            check("カードが無くなっても、棚上げ中の欄に残る", "0 件" in box.inner_text() and box.locator("button", has_text="カードを表示").count() == 0, box.inner_text())
+            box.locator("button", has_text="今すぐ戻す").click()
+            box.wait_for(state="detached")
+            check("カードが無くても戻せる", saved()["配達"]["back"] != "")
+
+            # カードを指した URL
+            write(html, page().replace("</section>", '<div style="height:1600px"></div></section>'))
+            spot = lambda rid: tab.evaluate("id => { const b = document.querySelector('[data-review-id=' + id + ']').getBoundingClientRect(); return b.top >= 0 && b.top < innerHeight / 2; }", rid)  # noqa: E731
+            tab.goto("about:blank")
+            tab.goto(BASE + "#o1")
+            check("「#カードの ID」で、そのカードの所が開く", until(lambda: spot("o1"), 5) and tab.evaluate("document.activeElement.dataset.reviewId") == "o1")
+            tab.evaluate("scrollTo(0, 0)")
+            tab.evaluate("location.hash = '#o1'")
+            check("同じカードをもう一度指しても移る", until(lambda: spot("o1"), 5) and "#" not in tab.url, tab.url)
+            call("PUT", "shelf", {"topic": "看板 & のぼり", "reason": "先に試食会", "until": None})
+            fresh = browser.new_context(viewport={"width": 1280, "height": 860}).new_page()
+            fresh.on("pageerror", lambda e: errors.append(str(e)))
+            fresh.goto(BASE + "#o1")
+            fresh.wait_for_selector(".rh-shelf-item")
+            fresh.wait_for_timeout(1500)
+            check("棚上げ中のカードを指すと、戻さずに出す", fresh.locator('[data-review-id="o1"]').is_visible() and saved()["看板 & のぼり"].get("back", "") == "")
+
+            before = '{"topics": {"店内": null}}'
+            for broken in ("{", before, '{"topics": []}', "[]"):
+                write(shelf_path, broken)
+                codes = (watch("a").returncode, call("PUT", "shelf", {"topic": "配達", "reason": "x", "until": None})[0], read(shelf_path) == broken)
+                check(f"棚上げの記録が壊れていたら、期限で進めず、上書きもしない: {broken}", codes == (2, 400, True), str(codes))
             check("ページのエラーは無い", not errors, str(errors))
             browser.close()
+        new = os.path.join(root, "new")
+        os.makedirs(os.path.join(new, "_review"))
+        write(os.path.join(new, "index.html"), page())
+        both = [threading.Thread(target=_put_shelf, args=(os.path.join(new, "_review"), KEY, {"topic": t, "reason": "同時"})) for t in ("配達", "店内")]
+        # 読んでから書くまでを長くして、2 つが重なるようにする
+        real = serve._read_shelf
+        serve._read_shelf = lambda *a: (real(*a), time.sleep(0.3))[0]
+        for t in both:
+            t.start()
+        for t in both:
+            t.join()
+        serve._read_shelf = real
+        check("保存先のフォルダがまだ無くても、同時の棚上げが両方残る", set(real(os.path.join(new, "_review"), KEY)) == {"配達", "店内"})
+
+        write(os.path.join(new, "_review", "feedback", f"{KEY}.notify-a.json"),
+              json.dumps({"via": "command", "target": log, "owner": "a", "key": KEY, "commands": [[log, "first", "{message}"]]}))
+        os.environ["REVIEW_HUB_PUSH_SETTLE"] = "30"
+        serve._push(os.path.join(new, "_review"), KEY)
+        check("答えがまだ 1 件も無い質問箱でも、棚上げをすぐ通知する", len(sent("first")) == 1, str(sent("first")))
     finally:
         server.terminate()
         server.wait(timeout=10)

@@ -42,7 +42,7 @@ def main():
         f'<article class="rh-card" data-review-id="{i}" data-review-kind="look" data-review-owner="{base.OWNER}"><h3>{title}</h3><div class="rh-shots"><img src="x.svg" alt=""></div></article>'
         for i, title in (("b1", "茶色の袋"), ("b2", "白い袋"))) + "</div></section>"
     with open(os.path.join(shop, "index.html"), "w", encoding="utf-8") as f:
-        f.write(html.replace("<section><details", look + "<section><details").replace("<head>", '<head><meta charset="utf-8">').replace("</head>", '<link rel="stylesheet" href="_review/review-hub.css"></head>')
+        f.write(html.replace("<body>", '<body><div style="height:1500px"></div>').replace("<section><details", look + "<section><details").replace("<head>", '<head><meta charset="utf-8">').replace("</head>", '<link rel="stylesheet" href="_review/review-hub.css"></head>')
                 .replace("</body>", '<script src="_review/review-hub.js"></script></body>'))
     for asset in ("review-hub.js", "review-hub.css"):
         shutil.copy(os.path.join(os.path.dirname(HERE), "assets", asset), os.path.join(shop, "_review"))
@@ -241,6 +241,112 @@ def main():
             tab.wait_for_function("!document.querySelector('.pt-table').contentDocument.querySelectorAll('.chart .pill').length", timeout=9000)
             check("ほかで戻した行も、ページを読み直さずに反映する", True)
 
+            # 続けて外す。外した行の次の行が選ばれる
+            tab.keyboard.press("1")
+            shows(5)
+            listed = [p.get_attribute("data-id") for p in pills.all()]
+            pills.nth(2).click()
+            tab.keyboard.press("z")
+            shows(4)
+            check("3 番目を外すと、次の作業が選ばれる", sel.get_attribute("data-id") == listed[3], str([listed, sel.get_attribute("data-id")]))
+            call("PUT", "/api/away", {"ids": [listed[2]], "on": False}, port=PORTAL)
+            shows(5)
+            # まとめて外すのに失敗したとき
+            asked = []
+            tab.route("**/api/away", lambda r: (asked.append(r.request.post_data_json["ids"]), r.abort() if len(asked) == 1 else r.continue_()))
+            for i in (1, 2):
+                pills.nth(i).click(modifiers=["Meta"])
+            pills.nth(4).hover()
+            tab.keyboard.press("z")
+            t.locator("#toast", has_text="外せませんでした").wait_for()
+            check("まとめて外すのに失敗しても、選んだまま残る", t.locator("#cbN").inner_text() == "2")
+            tab.keyboard.press("z")
+            shows(3)
+            check("もう一度押すと、同じ作業を外す", len(asked) == 2 and asked[0] == asked[1] == listed[1:3] and not t.locator("#cmdbar").is_visible(), str(asked))
+            tab.unroute("**/api/away")
+            call("PUT", "/api/away", {"ids": listed[1:3], "on": False}, port=PORTAL)
+            shows(5)
+            pills.nth(0).click(modifiers=["Meta"])
+            tab.keyboard.press("3")
+            check("絞り込みを替えて見えなくなった作業は、選択から外れる", not t.locator("#cmdbar").is_visible())
+
+            # まとめて棚上げする。shop の「配達」は 2 枚のうち 1 枚だけを選び、GitHub の Issue も混ぜる
+            tab.keyboard.press("2")
+            many = ["聞きたいだけのカード", BAG, "看板の文字"]
+            for x in many:
+                t.locator(".pill", has_text=x).first.click(modifiers=["Meta"])
+            shop_first = next(r["project"] for r in rows() if r["name"] == many[0]) == next(r["project"] for r in rows() if r["name"] == BAG)
+            owner_of = lambda: {(os.path.basename(os.path.dirname(r["project"])), r["topic"]) for r in rows() if r.get("shelf")}  # noqa: E731
+            tab.keyboard.press("Shift+Z")
+            text = dialog.inner_text()
+            check("まとめて選んで ⇧Z を押すと、選んだカードの話題を全部棚上げする窓が開く", "2 つの話題を棚上げする" in text and "カード 4 件" in text and "配達" in text and "袋" in text, text)
+            check("選んでいないのに一緒に外れるカードと、棚上げできない作業を伝える", "選んでいない 1 件も" in text and "急ぎのカード" in text and "1 件は、質問箱のカードではない" in text, text)
+            tab.keyboard.type("試食会が先")
+            dialog.locator("[type=submit]").click()
+            dialog.wait_for(state="hidden")
+            where = "shop" if shop_first else "bakery"
+            check("まとめて棚上げできる。棚上げできない作業は、選んだまま残る", owner_of() == {(where, "配達"), ("shop", "袋")} and t.locator("#cbN").inner_text() == "1"
+                  and not t.locator("#cbShelve").is_visible(), str(owner_of()))
+            tab.keyboard.press("Escape")
+            tab.keyboard.press("5")
+            shows(2)
+            tab.keyboard.press("Home")
+            tab.keyboard.press("x")
+            tab.keyboard.press("j")
+            tab.keyboard.press("x")
+            check("外した作業だけを選ぶと、ボタンは「戻す」になる", t.locator("#cbAway").inner_text() == "戻す")
+            tab.keyboard.press("z")
+            t.locator(".none").first.wait_for()
+            check("まとめて Z で、棚上げから戻る", owner_of() == set() and not t.locator("#cmdbar").is_visible())
+            tab.keyboard.press("1")
+            shows(5)
+            tab.keyboard.press("Home")
+            tab.keyboard.press("x")
+            tab.keyboard.press("j")
+            tab.keyboard.press("x")
+            t.locator("[data-shelve-many]").click()
+            check("画面の下のボタンからも、棚上げの窓が開く", dialog.is_visible())
+            # 2 つ目の棚上げだけが失敗したとき
+            calls = []
+            tab.route("**/api/shelf", lambda r: (calls.append(r.request.post_data_json["id"]), r.abort() if len(calls) == 2 else r.continue_()))
+            tab.keyboard.type("試食会が先")
+            dialog.locator("[type=submit]").click()
+            t.locator("#toast", has_text="残りの 1 つ").wait_for()
+            dialog.locator("[type=submit]").click()
+            dialog.wait_for(state="hidden")
+            check("途中で失敗しても、もう一度押すと残りだけを送る", len(calls) == 3 and calls[0] != calls[1] == calls[2] and len(owner_of()) == 2, str(calls))
+            tab.unroute("**/api/shelf")
+            back = lambda: [call("PUT", "/api/shelf", {"id": r["project"], "topic": r["topic"], "back": True}, port=PORTAL) for r in rows() if r.get("shelf")]  # noqa: E731
+            back()
+            # 1 つ目を送っているあいだにキャンセルして、別の話題の窓を開いたとき
+            tab.keyboard.press("1")
+            shows(5)
+            held = []
+            tab.route("**/api/shelf", lambda r: held.append(r))
+            first_two = [next(p for p in pills.all() if p.get_attribute("data-id").startswith("card:" + x)) for x in (shop, bakery)]
+            for x in first_two:
+                x.click(modifiers=["Meta"])
+            tab.keyboard.press("Shift+Z")
+            tab.keyboard.type("やめる")
+            dialog.locator("[type=submit]").click()
+            tab.wait_for_timeout(200)
+            dialog.locator("[data-cancel]").click()
+            tab.keyboard.press("Escape")
+            pills.last.click()
+            tab.keyboard.press("Shift+Z")
+            tab.keyboard.type("別の話題")
+            held[0].continue_()
+            t.locator("#toast", has_text="キャンセルしたので").wait_for()
+            check("途中でキャンセルすると、残りは送らず、あとから開いた窓も閉じない", len(held) == 1 and len(owner_of()) == 1 and dialog.is_visible()
+                  and dialog.locator("textarea").input_value() == "別の話題", str([len(held), owner_of()]))
+            dialog.locator("[data-cancel]").click()
+            tab.unroute("**/api/shelf")
+            for r in rows():
+                if r.get("shelf"):
+                    call("PUT", "/api/shelf", {"id": r["project"], "topic": r["topic"], "back": True}, port=PORTAL)
+            tab.wait_for_function("!document.querySelector('.pt-table').contentDocument.querySelector('[data-f=out]')", timeout=9000)
+            tab.keyboard.press("Escape")
+
             tab.keyboard.press("1")
             tab.keyboard.press("Meta+k")
             tab.keyboard.type("看板")
@@ -284,7 +390,16 @@ def main():
             pane.locator("[data-open]").click()
             tab.wait_for_timeout(600)
             moved = next(f for f in tab.frames if f.url.startswith(f"http://127.0.0.1:{SHOP}/"))
-            check("「質問箱で答える」を押すと、そのカードの所で質問箱が開く", moved.url.endswith("#a3"), moved.url)
+            at_card = """() => { const b = document.querySelector('[data-review-id=a3]').getBoundingClientRect();
+                return b.top >= 0 && b.bottom <= innerHeight && document.activeElement.dataset.reviewId === 'a3'; }"""
+            check("「質問箱で答える」を押すと、そのカードの所で質問箱が開く", moved.evaluate(at_card), moved.url)
+            moved.evaluate("scrollTo(0, 0)")
+            tab.keyboard.press("Meta+0")
+            tab.locator(".pt-table").wait_for()
+            tab.wait_for_timeout(100)
+            tab.keyboard.press("Enter")
+            tab.wait_for_timeout(900)
+            check("同じカードをもう一度開いても、そのカードの所へ移る", moved.evaluate(at_card))
             tab.keyboard.press("Meta+0")
 
             # 1 回開いた質問箱のサーバーが止まっているあいだに、表から開いたとき
@@ -309,6 +424,51 @@ def main():
             tab.locator("iframe[title=bakery]").wait_for(timeout=8000)
             tab.wait_for_timeout(300)
             check("サーバーが戻ると、押したカードの所で開く", any(f.url.endswith("#a3") and str(BAKERY) in f.url for f in tab.frames), str([f.url for f in tab.frames]))
+
+            # 質問箱へ切り替えたあと、ページを押さなくても、キーが質問箱に届く
+            keyed = browser.new_page(viewport={"width": 1600, "height": 1000})
+            keyed.set_default_timeout(6000)
+            keyed.on("pageerror", lambda e: errors.append(str(e)))
+            keyed.goto(f"http://127.0.0.1:{PORTAL}/")
+            keyed.locator(".pt-item[data-id]").first.wait_for()
+            shop_row = keyed.locator(f'.pt-item[data-id^="{shop}"]')
+            shop_key = "Meta+" + shop_row.get_attribute("data-key")[1:]
+
+            def lands(go):
+                """go で質問箱を出してから J を押し、質問箱の中のカードへ移るか。"""
+                go()
+                keyed.wait_for_function("document.querySelector('.pt-item[aria-current=true]')?.dataset.id.startsWith(" + json.dumps(shop) + ")")
+                keyed.wait_for_timeout(600)
+                box = next(f for f in keyed.frames if f.url.startswith(f"http://127.0.0.1:{SHOP}/"))
+                box.locator(".rh-count").first.wait_for()
+                box.evaluate("document.activeElement.blur()")
+                keyed.keyboard.press("j")
+                return bool(box.evaluate("document.activeElement.dataset.reviewId || ''"))
+
+            def away_then(key):
+                keyed.keyboard.press("Meta+0")
+                keyed.wait_for_timeout(200)
+                keyed.keyboard.press(key)
+
+            def neighbour():
+                keyed.keyboard.press("Alt+ArrowDown")
+                keyed.wait_for_timeout(200)
+                keyed.keyboard.press("Alt+ArrowUp")
+
+            def help_closed():
+                keyed.locator(".pt-keys-btn").click()
+                keyed.keyboard.press("Escape")
+
+            def reloaded():
+                keyed.reload()
+                keyed.locator(".pt-item[data-id]").first.wait_for()
+                keyed.wait_for_timeout(500)
+            ways = {"初めて ⌘ と数字で開く": lambda: keyed.keyboard.press(shop_key), "表から戻る": lambda: away_then(shop_key), "⌥ と矢印で移って戻る": neighbour,
+                    "行を押す": lambda: (keyed.keyboard.press("Meta+0"), shop_row.click()), "左の列を閉じる": lambda: keyed.locator(".pt-fold").click(),
+                    "キー操作の一覧を閉じる": help_closed, "ポータルを読み直す": reloaded}
+            lost = [way for way, go in ways.items() if not lands(go)]
+            check("どの方法で質問箱へ切り替えても、すぐに J・K が使える", not lost, str(lost))
+            keyed.close()
 
             # ボットの Items の行。Orca の代わりに、読んだ結果へ 1 行足す
             sent = []

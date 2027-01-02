@@ -226,7 +226,7 @@ header > *{height:32px;display:flex;align-items:center}
 .pill.o.picked .n::before{color:var(--on-lime)}
 
 /* まとめて選んだときに、画面の下に出すボタン */
-.cmdbar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;display:none;flex-direction:column;gap:8px;max-width:calc(100vw - 32px);
+.cmdbar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;display:none;flex-direction:column;gap:8px;width:max-content;max-width:calc(100vw - 32px);
   padding:8px;background:var(--panel-hover);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line-2),var(--shadow);font-size:13px}
 .cmdbar.on{display:flex}
 .cmdbar:not(.has) .cb-row{display:none}
@@ -238,9 +238,11 @@ header > *{height:32px;display:flex;align-items:center}
 .cb-b:hover{background:var(--hover)}
 .cb-b.p{background:var(--lime);color:var(--on-lime);box-shadow:none}
 .cb-b.p:hover{background:var(--lime-2)}
+.cb-b[hidden]{display:none}
+.cb-b.p kbd{background:rgba(11,12,15,.12);box-shadow:none;color:inherit}
 .cb-sep{width:1px;height:20px;background:var(--line-2)}
 
-@media (max-width:760px){.cmdbar{left:16px;right:16px;transform:none;bottom:16px}}
+@media (max-width:760px){.cmdbar{left:16px;right:16px;width:auto;transform:none;bottom:16px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* 絞り込み */
@@ -270,6 +272,13 @@ header > *{height:32px;display:flex;align-items:center}
 .shelve form{display:grid;gap:16px}
 .shelve h2{font-size:20px;line-height:32px;font-weight:700}
 .shelve .note{color:var(--text-2)}
+.tps,.tps ul{list-style:none;margin:0;padding:0}
+.tps{display:grid;gap:16px}
+.tps:empty,.tps > li:empty{display:none}
+.tp{display:flex;align-items:center;gap:8px;font-weight:600}
+.tp span{margin-left:auto;flex:none;font-weight:400;color:var(--text-2)}
+.rest{margin-top:4px;font-size:13px;line-height:20px;color:var(--lime-text)}
+.tps ul li{margin-top:4px;padding-left:12px;font-size:13px;line-height:20px;color:var(--text-2);box-shadow:inset 2px 0 0 var(--line-2)}
 .shelve label{display:flex;align-items:center;gap:8px}
 .shelve form > label{display:grid;font-weight:600}
 .shelve fieldset{border:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}

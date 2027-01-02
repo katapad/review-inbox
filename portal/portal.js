@@ -14,10 +14,12 @@
   var totalEl = document.querySelector('.pt-total');
   var homeBtn = document.querySelector('.pt-home');
   var table = document.querySelector('.pt-table');
+  var keys = document.querySelector('.pt-keys');
   var pages = [];
   var order = [];
   var current = load('current');
   var frames = {};
+  var ready = {}; // 読み込みが済んで、キーを受けられる質問箱
   var wanted = {}; // 質問箱ごとの、次に開く URL。サーバーが止まっているあいだは取っておく
   var lastFocus = null;
   var dragId = null;
@@ -80,6 +82,7 @@
       li.appendChild(name);
       if (current === HOME && eyes) addEye(li, look.name);
       if (!p.alive) li.appendChild(el('span', 'pt-off', '停止中'));
+      else if (p.broken) li.appendChild(el('span', 'pt-off', '読めません'));
       else if (p.left) li.appendChild(el('span', 'pt-n' + (p.urgent ? ' pt-urgent' : ''), String(p.left)));
       list.appendChild(li);
     });
@@ -117,14 +120,21 @@
     table.hidden = current !== HOME;
     if (current === HOME && !table.src) {
       table.src = 'tasks.html';
-      // 表を開いたままポータルを読み直したときも、すぐにキーを使えるようにする
-      if (document.activeElement === document.body) table.focus({ preventScroll: true });
     }
     var p = byId(current);
     Object.keys(frames).forEach(function (id) { frames[id].hidden = !(p && id === p.id && p.alive); });
     stopped.hidden = !(p && !p.alive);
     pick.hidden = !!p || current === HOME;
-    if (!p || !p.alive) return;
+    if (p && p.alive) openFrame(p);
+    // ポータルを読み直したあとや、止まっていた質問箱が動き出したあとも、すぐにキーを使えるようにする
+    takeKeys();
+  }
+
+  function takeKeys() {
+    if (document.activeElement === document.body && keys.hidden) enter();
+  }
+
+  function openFrame(p) {
     if (!frames[p.id]) {
       var f = document.createElement('iframe');
       f.src = wanted[p.id] || p.url;
@@ -137,12 +147,20 @@
     delete wanted[p.id];
   }
 
+  // キーの入力先を、右に開いているページにする。J・K や D は、ページの中にフォーカスがあるときだけ使える。
+  // 質問箱は、読み込みが済むまで入力先にしない。読み込み中のページは ⌘0 などをポータルへ渡せない
+  function enter() {
+    var f = current === HOME ? table : ready[current] && frames[current];
+    if (f && !f.hidden) f.focus({ preventScroll: true });
+    else if (document.activeElement.tagName === 'IFRAME') document.activeElement.blur();
+  }
+
   function select(id) {
     current = id;
     store('current', id);
     render();
-    // 表では J・K をすぐ使えるように、キーを表の中に入れる
-    if (id === HOME) table.focus({ preventScroll: true });
+    toggleKeys(false);
+    enter();
   }
 
   function sameDoc(a, b) {
@@ -167,7 +185,6 @@
   function openAt(id, url) {
     wanted[id] = url;
     select(id);
-    if (frames[id]) frames[id].focus({ preventScroll: true });
   }
 
   function refresh() {
@@ -192,7 +209,7 @@
     if (eye) {
       table.contentWindow.postMessage({ type: 'review-inbox-portal-eye', id: eye.parentNode.dataset.id, only: e.altKey }, location.origin);
       // マウスで押したときは、続けて J・K を使えるように、キーを表に戻す
-      if (e.detail) table.focus({ preventScroll: true });
+      if (e.detail) enter();
       return;
     }
     var li = e.target.closest('.pt-item');
@@ -251,13 +268,12 @@
   }
   // キー操作の一覧。左の列の下の ? のボタンか ? キーで開き、Esc かもう一度 ? で閉じる
   var keysBtn = document.querySelector('.pt-keys-btn');
-  var keys = document.querySelector('.pt-keys');
   function toggleKeys(open) {
     if (open === undefined) open = keys.hidden;
     if (open === !keys.hidden) return;
     keys.hidden = !open;
     keysBtn.setAttribute('aria-expanded', String(open));
-    if (!open && keys.contains(document.activeElement)) keysBtn.focus();
+    if (!open) enter();
   }
   keysBtn.addEventListener('click', function () { toggleKeys(); });
   document.addEventListener('click', function (e) {
@@ -283,8 +299,10 @@
     if (!d || (d.type !== 'review-inbox-portal-key' && d.type !== 'review-inbox-portal-project')) return;
     var from = Object.keys(frames).filter(function (id) { return frames[id].contentWindow === e.source; })[0];
     if (!from) return;
-    if (d.type === 'review-inbox-portal-key') keyAction(d.key, /^[0-9\\]$/.test(d.key));
-    else remember(from, d);
+    if (d.type === 'review-inbox-portal-key') { keyAction(d.key, /^[0-9\\]$/.test(d.key)); return; }
+    remember(from, d);
+    ready[from] = true;
+    takeKeys();
   });
 
   // 左の列を閉じると、質問箱のアイコンだけの細い列にする。開閉と幅は、このブラウザに残す
@@ -298,7 +316,10 @@
     foldBtn.title = label + '　⌘\\';
     store('mini', mini ? '1' : '0');
   }
-  foldBtn.addEventListener('click', function () { fold(); });
+  foldBtn.addEventListener('click', function (e) {
+    fold();
+    if (e.detail) enter();
+  });
   fold(load('mini') === '1');
 
   // 左の列の幅は、境のハンドルをドラッグして変える。ダブルクリックでデフォルトの幅（270 px）に戻す。フォーカスして ← → でも変えられる
