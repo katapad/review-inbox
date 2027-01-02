@@ -21,6 +21,8 @@
   var wanted = {}; // 質問箱ごとの、次に開く URL。サーバーが止まっているあいだは取っておく
   var lastFocus = null;
   var dragId = null;
+  var eyes = null; // 表で隠している案件。表が伝えてくる。{ ids: 隠している案件の ID, only: 一部の案件だけを出しているか }
+  var EYE = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.8 10S4.8 4.5 10 4.5 18.2 10 18.2 10 15.2 15.5 10 15.5 1.8 10 1.8 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="pt-slash" d="M3.5 16.5 16.5 3.5"/></svg>';
 
   function load(k) { try { return localStorage.getItem('portal-' + k); } catch (e) { return null; } }
   function store(k, v) { try { localStorage.setItem('portal-' + k, v); } catch (e) { /* 残せなくても動く */ } }
@@ -58,6 +60,7 @@
     // 同じ名前の質問箱が 2 つあるときだけ、フォルダの名前を添えて見分ける
     var seen = {};
     rows.forEach(function (p) { var n = looks.of(p).name; seen[n] = (seen[n] || 0) + 1; });
+    var a = document.activeElement, eyeAt = a && a.classList.contains('pt-eye') ? a.parentNode.dataset.id : null;
     list.textContent = '';
     rows.forEach(function (p, i) {
       var li = el('li', 'pt-item' + (p.left ? '' : ' pt-done'));
@@ -75,10 +78,14 @@
       if (seen[look.name] > 1) name.appendChild(el('span', 'pt-sub', p.root.split('/').slice(-2).join('/') + '/' + p.page));
       li.appendChild(mark);
       li.appendChild(name);
+      if (current === HOME && eyes) addEye(li, look.name);
       if (!p.alive) li.appendChild(el('span', 'pt-off', '停止中'));
       else if (p.left) li.appendChild(el('span', 'pt-n' + (p.urgent ? ' pt-urgent' : ''), String(p.left)));
       list.appendChild(li);
     });
+    // 一覧を作り直しても、キーの入っている所が変わらないようにする
+    var again = eyeAt && list.querySelector('[data-id="' + CSS.escape(eyeAt) + '"] .pt-eye');
+    if (again) again.focus({ preventScroll: true });
     homeBtn.setAttribute('aria-current', String(current === HOME));
     empty.hidden = rows.length > 0;
     var total = pages.reduce(function (n, p) { return n + (p.alive ? p.left : 0); }, 0);
@@ -92,9 +99,27 @@
     show();
   }
 
+  // 目のアイコン。表を開いているあいだだけ、マウスを重ねた行に出す。いつも出しておくのは、隠した案件だけにする。
+  // 一部の案件だけを出しているときは、逆に、出している案件だけにする。斜線の目が何行も並ばないように
+  function addEye(li, name) {
+    var hidden = eyes.ids.indexOf(li.dataset.id) >= 0;
+    var b = el('button', 'pt-eye' + (hidden !== eyes.only ? ' pt-stay' : ''));
+    b.type = 'button';
+    b.innerHTML = EYE;
+    b.setAttribute('aria-pressed', String(!hidden));
+    b.setAttribute('aria-label', name + 'を全案件の表に出す');
+    b.title = (hidden ? '表に出す' : '表から隠す') + '　⌥ クリックで、この案件だけ';
+    li.classList.toggle('pt-hidden', hidden);
+    li.appendChild(b);
+  }
+
   function show() {
     table.hidden = current !== HOME;
-    if (current === HOME && !table.src) table.src = 'tasks.html';
+    if (current === HOME && !table.src) {
+      table.src = 'tasks.html';
+      // 表を開いたままポータルを読み直したときも、すぐにキーを使えるようにする
+      if (document.activeElement === document.body) table.focus({ preventScroll: true });
+    }
     var p = byId(current);
     Object.keys(frames).forEach(function (id) { frames[id].hidden = !(p && id === p.id && p.alive); });
     stopped.hidden = !(p && !p.alive);
@@ -163,6 +188,13 @@
 
   homeBtn.addEventListener('click', function () { select(HOME); });
   list.addEventListener('click', function (e) {
+    var eye = e.target.closest('.pt-eye');
+    if (eye) {
+      table.contentWindow.postMessage({ type: 'review-inbox-portal-eye', id: eye.parentNode.dataset.id, only: e.altKey }, location.origin);
+      // マウスで押したときは、続けて J・K を使えるように、キーを表に戻す
+      if (e.detail) table.focus({ preventScroll: true });
+      return;
+    }
     var li = e.target.closest('.pt-item');
     if (li) select(li.dataset.id);
   });
@@ -243,6 +275,7 @@
     var d = e.data;
     if (d && e.source === table.contentWindow) {
       if (d.type === 'review-inbox-portal-key') keyAction(d.key, /^[0-9\\]$/.test(d.key));
+      if (d.type === 'review-inbox-portal-hidden') { eyes = d; if (!dragId) render(); }
       var p = d.type === 'review-inbox-portal-open' && byId(d.id);
       if (p) openAt(p.id, p.url + d.hash);
       return;

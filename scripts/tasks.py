@@ -2,19 +2,20 @@
 
 表の 1 行は、次のどれかである。
 
-- 質問箱の話題。まだ答えていないカードを、話題ごとに 1 行にまとめる
+- 質問箱の、まだ答えていないカード。見た目の案は、節ごとに 1 行にまとめる
 - GitHub の Issue と PR
 - マージしていないコミットがあるのに PR を出していない作業ツリーと、エージェントが作業中の作業ツリー
 - 担当のエージェントが scripts/now.py で書いた、いましていること・止まっていること
+- Orca のボットが Items に登録した作業。読むのは botitems.py
 
 質問箱の行は、頼まれるたびに作る。GitHub と作業ツリーは調べるのに時間がかかるので、バックグラウンドで読んで EVERY 秒のあいだ使い回す。
 git fetch はしない。どのリポジトリにも書き込まない。
 
 質問箱のフォルダが git のリポジトリの中にあれば、そのリポジトリを調べる。別の場所にあるときは、
 ~/.config/review-inbox/tasks.json に書く。rows には、別のツールが作った行のファイルを指定できる。
-指定した質問箱では GitHub と作業ツリーを調べず、そのファイルの行を並べる。
+指定した質問箱では GitHub と作業ツリーを調べず、そのファイルの行を並べる。bots には、作業をこの質問箱の案件として並べるボットを書く。
 
-    {"inboxes": {"<質問箱のフォルダ>": {"repos": ["<リポジトリのフォルダ>"], "rows": "<行の JSON>"}}}
+    {"inboxes": {"<質問箱のフォルダ>": {"repos": ["<リポジトリのフォルダ>"], "rows": "<行の JSON>", "bots": ["<ボットの名前>"]}}}
 """
 import concurrent.futures
 import datetime
@@ -26,6 +27,8 @@ import shutil
 import subprocess
 import threading
 import time
+
+import botitems
 
 EVERY = 300
 BRANCH_DAYS = 30  # これより長く動いていない作業ツリーは、片付け忘れとみなして出さない
@@ -267,23 +270,32 @@ class Repos:
 
 
 def card_rows(page, seen):
-    """まだ答えていないカードを、話題ごとに 1 行にする。棚上げ中の話題も、棚上げの理由を付けて 1 行にする。"""
-    groups = {}
+    """まだ答えていないカードを、1 枚 1 行にする。1 行に答えれば 1 つ終わり、上から順に片付けられる。
+
+    見た目の案は、節ごとに 1 行にまとめる。何枚あっても、選ぶのは 1 回だからである。棚上げ中の話題は、理由を付けて 1 行にする。"""
+    looks, groups = {}, []
     for c in page["cards"]:
-        groups.setdefault(c["topic"] or c["title"], []).append(c)
-    out = [(topic, cards, None) for topic, cards in groups.items()]
-    out += [(s["topic"], s["cards"], {"reason": s["reason"], "until": s["until"]}) for s in page["shelf"] if s["cards"]]
+        if c["kind"] != "look":
+            groups.append((c["id"], c["title"], [c], None))
+            continue
+        heading = c["section"] or c["topic"]
+        if heading not in looks:
+            looks[heading] = []
+            groups.append(("look:" + heading, re.sub(r"【[^】]*】", "", heading).strip() or c["topic"], looks[heading], None))
+        looks[heading].append(c)
+    groups += [("shelf:" + s["topic"], s["topic"], s["cards"], {"reason": s["reason"], "until": s["until"]}) for s in page["shelf"] if s["cards"]]
     rows = []
-    for topic, cards, shelf in out:
+    for rid, title, cards, shelf in groups:
         look = all(c["kind"] == "look" for c in cards)
         one = cards[0] if len(cards) == 1 else None
+        title = one["title"] if one and not shelf else title
         first = next((c for c in cards if c["urgent"]), cards[0])
-        rows.append(row(f"card:{page['id']}:{topic}", one["title"] if one else topic, "owner",
+        rows.append(row(f"card:{page['id']}:{one['id'] if one and not shelf else rid}", title, "owner",
                         ("見て OK" if look else "答え待ち") + ("" if one else f" {len(cards)} 件"),
-                        min(seen[c["id"]] for c in cards), "質問箱で、答えを待っています", kind="card",
+                        min(seen[c["id"]] for c in cards), (one or {}).get("context") or "質問箱で、答えを待っています", kind="card", name=title,
                         asks=[{"text": c["title"], "card": c["id"]} for c in cards],
                         card=first["id"], look=first["kind"] == "look", topic=cards[0]["topic"], shelf=shelf,
-                        returned=topic in page["returned"], urgent=any(c["urgent"] for c in cards)))
+                        returned=cards[0]["topic"] in page["returned"], urgent=any(c["urgent"] for c in cards)))
     return rows
 
 
@@ -336,11 +348,25 @@ def file_rows(path):
     return rows
 
 
+def item_rows(bot, items, cards):
+    """ボットの Items。質問箱のカードで聞いている作業は、カードの行があるので出さない。"""
+    rows = []
+    for i in items:
+        state, tag, reason, at = botitems.state_of(i)
+        asked = str((i.get("question") or {}).get("text") or "")
+        if state == "owner" and any(c in asked for c in cards):
+            continue
+        rows.append(row(f"item:{i['number']}", str(i["title"]), state, tag, iso(at / 1000), reason, kind="item", bot=bot,
+                        number=i["number"], goal=botitems.plain(i.get("doneMeans"))))
+    return rows
+
+
 class Tasks:
-    def __init__(self, config):
+    def __init__(self, config, orca=lambda: None):
         self.config = os.path.join(config, "tasks.json")
         self.seen = FirstSeen(os.path.join(config, "first-seen.json"))
         self.repos = Repos()
+        self.items = botitems.BotItems(orca)
 
     def _plan(self, pages):
         """質問箱のページごとに、調べるリポジトリと、読み込む行のファイル。1 つのリポジトリは 1 つのページにだけ付ける。"""
@@ -355,11 +381,12 @@ class Tasks:
             return not (main and (page["root"] + os.sep).startswith(main + os.sep))
 
         for page in sorted(pages, key=outside):
-            plan[page["id"]] = {"repos": [], "rows": None}
+            plan[page["id"]] = {"repos": [], "rows": None, "bots": []}
             if page["root"] in folders:
                 continue  # 同じフォルダの 2 つ目のページ
             folders.add(page["root"])
             conf = given.get(page["root"]) or {}
+            plan[page["id"]]["bots"] = [b for b in conf.get("bots") or [] if isinstance(b, str)]
             main = self.repos.main_of(page["root"])
             repos = [os.path.realpath(os.path.expanduser(r)) for r in conf.get("repos") or ([main] if main else [])]
             if conf.get("rows"):
@@ -369,21 +396,44 @@ class Tasks:
             taken.update(repos)
         return plan
 
-    def now(self, pages, live, away):
-        """pages は portal.py の pages_of が返すページ。live は作業ツリーのフォルダごとのエージェント。away は外した行と、戻す時刻。"""
+    def _bots(self, pages, plan):
+        """質問箱のページごとの、ボットの Items の行。どの質問箱にも当てはまらないボットは、ボットの名前を案件の名前にする。"""
+        first = {}
+        for page in pages:
+            first.setdefault(page["root"], page["id"])
+        homes = {bot: first[root] for bot, root in self.items.homes_of(sorted(first)).items() if root in first}
+        homes.update({bot: page_id for page_id, x in plan.items() for bot in x["bots"]})
+        cards = [c["id"] for page in pages for c in page["cards"] + [c for s in page["shelf"] for c in s["cards"]] if len(c["id"]) > 5]
+        mine, alone = {}, []
+        for bot, items in self.items.now().items():
+            rows = item_rows(bot, items, cards)
+            home = homes.get(bot)
+            if rows and not home:
+                home = "bot:" + bot
+                alone.append({"id": home, "name": bot, "url": "", "root": "", "alive": False, "now": {"text": "", "at": None, "done": []}})
+            mine.setdefault(home, []).extend(rows)
+        return mine, alone
+
+    def now(self, pages, live, away, off=()):
+        """pages は portal.py の pages_of が返すページ。live は作業ツリーのフォルダごとのエージェント。away は外した行と、戻す時刻。off は表で隠した案件の ID。"""
         plan = self._plan(pages)
         repos, loading = self.repos.now(sorted({r for x in plan.values() for r in x["repos"]}))
+        items, alone = self._bots(pages, plan)
+        titles = {r["title"] for found in items.values() for r in found}
         rows = []
         for page in pages:
             ids = [c["id"] for c in page["cards"] + [c for s in page["shelf"] for c in s["cards"]]]
             mine = card_rows(page, self.seen.times(page["id"], page["root"], page["page"], ids)) + note_rows(page)
             if plan[page["id"]]["rows"]:
-                mine += file_rows(plan[page["id"]]["rows"])
+                # 別のツールも Items を行にしていることがある
+                mine += [r for r in file_rows(plan[page["id"]]["rows"]) if r["title"] not in titles]
             for path in plan[page["id"]]["repos"]:
                 got = repos.get(path)
                 if got:
                     heads = None if got["prs"] is None or got["closed"] is None else {r["branch"] for r in got["prs"]} | set(got["closed"])
                     mine += (got["issues"] or []) + (got["prs"] or []) + [r for t in got["trees"] for r in tree_rows(t, heads, live)]
+            mine += items.get(page["id"], [])
             rows += [{**r, "project": page["id"], "away": away.get(r["id"])} for r in mine]
+        rows += [{**r, "project": p["id"], "away": away.get(r["id"])} for p in alone for r in items[p["id"]]]
         return {"checked": iso(time.time()), "loading": loading, "failed": sorted(r["name"] for r in repos.values() if r["failed"]),
-                "projects": [{k: p[k] for k in ("id", "name", "url", "root", "alive", "now")} for p in pages], "rows": rows}
+                "projects": [{**{k: p[k] for k in ("id", "name", "url", "root", "alive", "now")}, "off": p["id"] in off} for p in pages + alone], "rows": rows}

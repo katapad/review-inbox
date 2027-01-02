@@ -112,7 +112,7 @@ header > *{height:32px;display:flex;align-items:center}
 .db .days{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;color:var(--text-2);font-size:13px;line-height:20px}
 .db .upd{font-size:13px;line-height:20px;color:var(--text-3);margin-top:-8px}
 .db .days b{font-size:32px;line-height:40px;font-weight:500;color:var(--text);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.db .ask{border-radius:8px;background:var(--soft);padding:16px;font-size:14px;line-height:24px}
+.db .ask{white-space:pre-line;border-radius:8px;background:var(--soft);padding:16px;font-size:14px;line-height:24px}
 .db .ask.o{background:var(--lime-soft);box-shadow:inset 0 0 0 1px var(--lime-line)}
 .db .ask small{display:block;font-size:12px;line-height:16px;color:var(--text-3);margin-bottom:8px}
 .db dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px;line-height:20px}
@@ -244,16 +244,13 @@ header > *{height:32px;display:flex;align-items:center}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* 絞り込み */
-.flt{display:grid;gap:8px;margin-bottom:16px}
-.fl{display:flex;flex-wrap:wrap;gap:8px}
+.flt{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .fb{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 16px;border-radius:8px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);white-space:nowrap;transition:background 150ms}
 .fb:hover{background:var(--panel-hover)}
 .fb b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 .fb[aria-pressed=true]{background:var(--lime);color:var(--on-lime);font-weight:600}
 .fb[aria-pressed=true] b{color:inherit}
 .fb[aria-pressed=true] kbd{background:rgba(11,12,15,.12);box-shadow:none;color:inherit}
-.pj .fb{height:32px;padding:0 12px 0 6px;font-size:13px}
-.pj .fb[aria-pressed=true]{background:var(--panel);box-shadow:inset 0 0 0 2px var(--lime-text);color:var(--text)}
 /* 案件の色と頭文字 */
 .pm{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:4px;color:#fff;font-size:9px;line-height:1;font-weight:700;font-style:normal;letter-spacing:0;white-space:nowrap}
 .pill .t{display:flex;align-items:center}
@@ -282,3 +279,23 @@ header > *{height:32px;display:flex;align-items:center}
 .shelve input[type=date]:disabled{opacity:.5}
 .shelve input[type=radio]{accent-color:var(--lime-text)}
 .shelve .foot{display:flex;justify-content:flex-end;gap:8px}
+/* 上から順に見ていく一覧。「M/D に確認する」で、図の代わりに出す */
+.kpis[hidden]{display:none}
+.chart.listed{padding:8px}
+.listed .chart-h{display:none}
+.tl{grid-column:1 / -1;list-style:none;margin:0;padding:0}
+.tl li{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center}
+.tl li + li{box-shadow:inset 0 1px 0 var(--line)}
+.no{text-align:center;font-size:13px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.chart .tl .pill{position:relative;width:auto;height:auto;padding:10px 12px;gap:2px;background:none;color:inherit;box-shadow:none;transition:none}
+.tl .pill::before{display:none}
+.tl .pill .n{display:block;font-size:14px;line-height:22px;overflow:visible}
+.tl .pill .t{display:flex;align-items:center}
+.chart .tl .pill .t{color:var(--text-3)}
+.chart .tl .pill .t .d{color:var(--text-2);margin-left:12px}
+.tl .pill .pn{overflow:hidden;text-overflow:ellipsis}
+.chart .tl .pill:hover{background:var(--hover)}
+.chart .tl .pill.sel{background:var(--lime-soft);box-shadow:inset 0 0 0 2px var(--lime-line)}
+.tl .pill.picked::after{inset:2px;border-radius:8px}
+.chart .tl .pill.picked .n::before{color:var(--lime-text)}
+@media (max-width:760px){.chart.listed{display:block;padding:8px 0;background:none;box-shadow:none}}

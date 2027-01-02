@@ -132,13 +132,36 @@ def main():
     trees = [{"path": base + "/live", "agents": agents(("working", "x:1"), ("idle", "x:2"))},
              {"path": places["busy"], "displayName": "焼き上がりの時刻", "agents": agents(("working", "x:3"))},
              {"path": "/nowhere", "agents": agents(("working", "x:live"), ("working", "x:dead"), ("working", "x:unknown"))}]
-    env["ORCA_CLI_COMMAND"] = fake_command(os.path.join(base, "orca"), f"print({json.dumps(json.dumps({'result': {'worktrees': trees}}))})")
+    # ボットは 3 つ。店番は live の通知先で、配達係は質問箱を持たない。休みのボットの Items は読めない
+    item = lambda n, title, status, **more: {"number": n, "title": title, "status": status, "updatedAt": 1796000000000, "chat": {"id": f"chat-{n}"}, "links": [], **more}  # noqa: E731
+    busy = [{"kind": "dispatch", "state": "working"}]
+    shop_items = [item(1, "棚の並べ方：広い棚に替えるか", "needs_you", question={"text": "**棚**を替える？\n\n- 替える", "asked": {"at": 1795000000000}}),
+                  item(2, "地図の印刷", "in_progress", links=busy), item(3, "チラシ", "in_progress"), item(4, "オーブンの修理", "waiting", wait={"text": "業者の返事待ち", "at": 1796000000000}),
+                  item(5, "新しいパン", "planned", doneMeans="3 種類できる"), item(6, "カードで聞いていること", "needs_you", question={"text": "質問箱の topping-choice で聞いている"})]
+    bots = {"店番": [shop_items[:4], shop_items[4:]], "配達係": [[item(7, "自転車の点検", "planned")]], "休み": None}
+    env["ORCA_CLI_COMMAND"] = fake_command(os.path.join(base, "orca"), f"""import json, sys
+a, bots = sys.argv[1:], {bots!r}
+with open(sys.argv[0] + ".log", "a", encoding="utf-8") as f:
+    f.write(json.dumps(a, ensure_ascii=False) + chr(10))
+if a[0] != "bot":
+    print(json.dumps({{"result": {{"worktrees": {trees!r}}}}}))
+elif a[1] == "list":
+    print(json.dumps({{"result": {{"bots": [{{"name": n}} for n in bots]}}}}))
+elif a[1:3] == ["item", "list"]:
+    pages, at = bots[a[a.index("--bot") + 1]], int(a[a.index("--cursor") + 1]) if "--cursor" in a else 0
+    print(json.dumps({{"result": {{"items": pages[at], "nextCursor": str(at + 1) if at + 1 < len(pages) else None}}}} if pages else {{"ok": False}}))
+else:
+    print(json.dumps({{"result": {{}}}}))
+""")
     answers = {"issue open": ISSUES, "pr open": PRS, "pr closed": []}
     env["REVIEW_INBOX_GH"] = fake_command(os.path.join(base, "gh"), "import json, os, sys\nif os.path.exists(sys.argv[0] + '.down'): sys.exit(1)\n"
                                           f"print(json.dumps({answers!r}[sys.argv[1] + ' ' + sys.argv[sys.argv.index('--state') + 1]]))")
     for root, key, target in ((live, "inbox-live", "x:live"), (dead, "inbox-dead", "x:dead")):
         with open(os.path.join(root, "_review", "feedback", f"{key}.notify-{OWNER}.json"), "w", encoding="utf-8") as f:
             json.dump({"via": "chat", "target": target, "owner": OWNER, "key": key, "commands": [["true"]]}, f)
+
+    with open(os.path.join(live, "_review", "feedback", "inbox-live.notify-bot.json"), "w", encoding="utf-8") as f:
+        json.dump({"via": "chat", "target": "bot:店番", "owner": "bot", "key": "inbox-live", "commands": [["true"]]}, f)
 
     def page_of(root):
         return next(p for p in call("GET", "/api/state")[1]["pages"] if p["root"] == root)
@@ -219,10 +242,11 @@ def main():
                 time.sleep(0.1)
             return got, {}
         got, rows = table()
-        card = f"card:{live}/index.html:配達"
+        card = f"card:{live}/index.html:a3"
         r = rows.get(card) or {}
-        check("まだ答えていないカードは、話題ごとに「あなた待ち」の 1 行になる。急ぎのカードから開く", r.get("state") == "owner" and r["tag"] == "答え待ち 2 件"
-              and r["card"] == "a3" and r["urgent"] and [a["card"] for a in r["asks"]] == ["a2", "a3"], str(r))
+        asked = {i: r["title"] for i, r in rows.items() if r["kind"] == "card"}
+        check("まだ答えていないカードは、1 枚ずつ、カードの題で「あなた待ち」の 1 行になる", asked == {f"card:{live}/index.html:a2": "聞きたいだけのカード", card: "急ぎのカード"}
+              and r["state"] == "owner" and r["tag"] == "答え待ち" and r["card"] == "a3" and r["urgent"] and r["topic"] == "配達", str([asked, r]))
         r = rows.get("komugi/shop#1") or {}
         check("Issue は「止まってる」に並び、名前は【】と「：」のあとを外す", r.get("state") == "stuck" and r["name"] == "看板の文字" and r["tag"] == "担当なし", str(r))
         check("PR は、自動テストの結果で分ける", [(rows.get(f"komugi/shop#{n}") or {}).get("tag") for n in (2, 3, 4)] == ["マージ待ち", "CI 待ち", "CI が失敗"]
@@ -230,8 +254,26 @@ def main():
         trees = {os.path.basename(r["id"]): (r["state"], r["name"]) for r in rows.values() if r["kind"] == "branch"}
         check("作業ツリーは、作業中と、PR を出していないものだけを並べる", trees == {"tree-left": ("stuck", "tree-left"), "tree-busy": ("running", "焼き上がりの時刻")}, str(trees))
         check("いましていることも 1 行になる", (rows.get(f"run:{live}/index.html") or {}).get("name") == "試食会の案内を 2 案作っている", str(list(rows)))
-        check("リポジトリに入っていない質問箱には、GitHub の行が付かない", all(r["kind"] in ("card", "run", "note") for r in got["rows"] if r["project"] != f"{live}/index.html"),
+        check("リポジトリに入っていない質問箱には、GitHub の行が付かない", all(r["kind"] in ("card", "run", "note", "item") for r in got["rows"] if r["project"] != f"{live}/index.html"),
               str([(r["id"], r["kind"]) for r in got["rows"] if r["project"] != f"{live}/index.html"]))
+
+        for _ in range(50):
+            got, rows = table()
+            if any(r["kind"] == "item" for r in got["rows"]):
+                break
+            time.sleep(0.1)
+        items = {r["number"]: (r["state"], r["tag"]) for r in rows.values() if r["kind"] == "item"}
+        check("ボットの Items も、通知先の質問箱の案件に並ぶ。続きのページも読む", items == {1: ("owner", "返事待ち"), 2: ("running", "作業中"), 3: ("stuck", "進行中のまま"),
+              4: ("others", "ほかを待っている"), 5: ("stuck", "予定"), 6: ("owner", "返事待ち")}, str(items))
+        r = rows.get("item:1") or {}
+        check("返事を待っている Items には、聞いていることと、聞いた日が入る", r.get("reason") == "棚を替える？\n- 替える" and r["updated"].startswith("2026-11-18") and r["name"] == "棚の並べ方", str(r))
+        lone = [(r["project"], r["title"]) for r in got["rows"] if r["kind"] == "item" and r["project"] != f"{live}/index.html"]
+        check("質問箱の無いボットは、ボットの名前の案件になる", lone == [("bot:配達係", "自転車の点検")] and any(p["id"] == "bot:配達係" and p["name"] == "配達係" for p in got["projects"]), str(lone))
+        check("質問箱の一覧には、ボットの名前の案件は増えない", len(call("GET", "/api/state")[1]["pages"]) == 4)
+        codes = [call("PUT", "/api/chat", b)[0] for b in ({"number": 1}, {"number": 99}, {"number": "1"}, [])]
+        with open(os.path.join(base, "orca.log"), encoding="utf-8") as f:
+            opened = [json.loads(x) for x in f if "chats" in x]
+        check("その作業のチャットを Orca で開ける。無い作業は断る", codes == [200, 404, 404, 404] and opened == [["bot", "chats", "open", "chat-1", "--bot", "店番", "--focus", "--json"]], str([codes, opened]))
 
         code, res = call("PUT", "/api/away", {"ids": [card, "komugi/shop#1"], "on": True})
         rows = table()[1]
@@ -251,27 +293,47 @@ def main():
         codes = [call("PUT", "/api/away", b)[0] for b in ({"ids": [], "on": True}, {"ids": [1], "on": True}, {"ids": ["x"]}, [])]
         check("外す頼みの形が違えば断る", codes == [400] * 4, str(codes))
 
+        def off():
+            return [p["id"] for p in call("GET", "/api/tasks")[1]["projects"] if p["off"]]
+        call("PUT", "/api/off", {"id": f"{live}/index.html", "off": True})
+        call("PUT", "/api/off", {"id": f"{live}/index.html", "off": True})
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        check("案件を隠せて、外した行の記録は残る", off() == doc["off"] == [f"{live}/index.html"] and "away" in doc and page_of(live)["left"] == 2, str(doc))
+        call("PUT", "/api/off", {"id": f"{live}/index.html", "off": False})
+        codes = [call("PUT", "/api/off", b)[0] for b in ({"id": "x"}, {"id": 1, "off": True}, [])]
+        check("隠した案件を戻せる。頼みの形が違えば断る", off() == [] and codes == [400] * 3, str(codes))
+
         call("PUT", "/api/shelf", {"id": f"{live}/index.html", "topic": "配達", "reason": "試食会が先", "until": None})
-        r = table()[1].get(card) or {}
-        check("棚上げした話題は、理由を付けて同じ行に残る", r.get("shelf") == {"reason": "試食会が先", "until": None} and len(r["asks"]) == 2, str(r))
+        rows = table()[1]
+        r = rows.get(f"card:{live}/index.html:shelf:配達") or {}
+        check("棚上げした話題は、理由を付けて 1 行にまとめる", card not in rows and r.get("shelf") == {"reason": "試食会が先", "until": None} and len(r["asks"]) == 2, str(r))
         call("PUT", "/api/shelf", {"id": f"{live}/index.html", "topic": "配達", "back": True})
 
         # 別のツールが作った行。質問箱のカードの行と、形の違う行は読み飛ばす
-        mine = {"state": "stuck", "updated": "2026-12-01T00:00:00Z", "title": "オーブンの修理", "name": "オーブン", "tag": "業者待ち"}
+        mine = {"state": "stuck", "updated": "2026-12-01T00:00:00Z", "title": "オーブンの買い替え", "name": "オーブン", "tag": "業者待ち"}
         with open(os.path.join(base, "rows.json"), "w", encoding="utf-8") as f:
-            json.dump([{**mine, "id": "1"}, {**mine, "id": "2", "asks": [{"text": "x", "card": "a2"}]}, {**mine, "id": "3", "state": "x"}, {"id": "4"}, 5,
+            json.dump([{**mine, "id": "1"}, {**mine, "id": "2", "asks": [{"text": "x", "card": "a2"}]}, {**mine, "id": "3", "state": "x"}, {"id": "4"}, 5, {**mine, "id": "8", "title": "チラシ"},
                        {**mine, "id": "6", "title": 7, "name": None, "asks": ["x"], "url": "javascript:alert(1)"}], f)
         with open(os.path.join(config, "tasks.json"), "w", encoding="utf-8") as f:
             json.dump({"inboxes": {live: {"rows": os.path.join(base, "rows.json")}}}, f)
         rows = table()[1]
-        check("別のツールの行を指定すると、GitHub の代わりにその行が並ぶ", [r["name"] for i, r in rows.items() if i.startswith("file:")] == ["オーブン", "7"] and not rows["file:6"]["url"]
+        check("別のツールの行を指定すると、GitHub の代わりにその行が並ぶ。Items と同じ題の行は出さない", [r["name"] for i, r in rows.items() if i.startswith("file:")] == ["オーブン", "7"] and not rows["file:6"]["url"]
               and not any(i.startswith("komugi") for i in rows) and card in rows, str(list(rows)))
         with open(os.path.join(config, "tasks.json"), "w", encoding="utf-8") as f:
-            json.dump({"inboxes": {dead: {"repos": [live]}}}, f)
+            json.dump({"inboxes": {dead: {"repos": [live], "bots": ["配達係"]}}}, f)
         got = table()[0]
+        check("ボットの作業を並べる案件を、設定で決められる", [r["project"] for r in got["rows"] if r["id"] == "item:7"] == [f"{dead}/index.html"] and len(got["projects"]) == 4)
         check("別の場所のリポジトリを質問箱に付けられる", any(r["id"] == "komugi/shop#1" for r in got["rows"]))
 
         import tasks
+        look = lambda i, section: {"id": i, "title": "案 " + i, "kind": "look", "urgent": False, "topic": "袋", "section": section, "context": ""}  # noqa: E731
+        page = {"id": "p", "shelf": [], "returned": [], "cards": [look("b1", "【袋】紙袋の 2 案から選ぶ"), look("b2", "【袋】紙袋の 2 案から選ぶ"), look("b3", "【袋】"),
+                                                                  {**look("b4", "【袋】"), "title": "袋を変える日", "kind": "decide", "context": "紙袋の在庫は 3 日分"}]}
+        got = [(r["title"], r["tag"], r["reason"]) for r in tasks.card_rows(page, {c["id"]: "2026-12-01T00:00:00Z" for c in page["cards"]})]
+        check("見た目の案は、節ごとに 1 行にまとめる。決めるカードの行には、カードの状況を出す", got == [("紙袋の 2 案から選ぶ", "見て OK 2 件", "質問箱で、答えを待っています"),
+              ("案 b3", "見て OK", "質問箱で、答えを待っています"), ("袋を変える日", "答え待ち", "紙袋の在庫は 3 日分")], str(got))
+        check("質問箱のカードで聞いている Items は、カードの行があるので出さない", [r["number"] for r in tasks.item_rows("店番", shop_items, ["topping-choice"])] == [1, 2, 3, 4, 5])
         os.environ["REVIEW_INBOX_GH"] = env["REVIEW_INBOX_GH"]
         repos = tasks.Repos()
         repos.kept[live] = repos._one(live)

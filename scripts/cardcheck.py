@@ -41,6 +41,9 @@ Issue push merge develop main Zip KB MB GB
 """.split()}
 
 
+# 中身を言っていない見出し。カードの種類はカードの型で分かる
+VAGUE = re.compile(r"(いま|今|今日|残っている|まだ)?[、の]?(決めること|決めてほしいこと|答えてほしいこと|進めてよいか|確認すること|確認してほしいこと|確認と判断|お願い|質問|報告|済んだこと|その他)(・(決めること|進めてよいか))?")
+RELATIVE_DAY = re.compile(r"今日|明日|昨日|きのう|今週|来週|先週")
 # 答えたかの決まりと、片付けたカードの箱の読み方は serve.py と 1 つにする（片方だけ直してずれないように）
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets"))
 from serve import VOID_TAGS as VOID, _Cards, _answered, _load, _page_key, _shelved  # noqa: E402
@@ -106,6 +109,24 @@ class Cards(HTMLParser):
             self.grab[2] += data
 
 
+def about_of(text):
+    """カードの id → 節の見出しと、状況の説明。ポータルの「全案件」の表が使う。"""
+    parser = Cards()
+    parser.feed(text)
+    places = _Cards.of(text).places
+    return {c["id"]: {"section": ((places.get(c["id"]) or (None,))[0] or {}).get("title") or "", "context": c["context"]} for c in parser.cards}
+
+
+def heading_errors(text, only):
+    """節の見出しが、カードの種類を言っているだけのもの。何の話かが分からず、棚上げでも、関係の無いカードが一緒になる。"""
+    cards, out = _Cards.of(text), {}
+    for rid in only:
+        topic = cards.topic(rid) if rid in cards.cards else ""
+        if topic and VAGUE.fullmatch(topic):
+            out.setdefault(topic, []).append(rid)
+    return [f"{'、'.join(ids)} の節の見出しが「{topic}」です。何の話かを【】に入れる。例: 「【決めること】」→「【配達】いつから始めるか」" for topic, ids in out.items()]
+
+
 def check(card):
     errors, notes = [], []
     title, context, kind = card["title"], card["context"], card["kind"]
@@ -115,6 +136,9 @@ def check(card):
                       "例: 「境目を縦にするか」→「ログイン画面の左の絵：境目を縦にするか、斜めにするか」")
     if DEMONSTRATIVE.search(title):
         errors.append(f"題が「この・その・上の」などで始まっています（{title!r}）。答えたカードは題だけで読まれるので、指しているものの名前を書く")
+    day = RELATIVE_DAY.search(title)
+    if day:
+        errors.append(f"題に「{day.group(0)}」があります。読む日によって意味が変わるので、日付で書く。例: 「今日の確認」→「1/2 の試食会の前に確認すること」")
     if kind in NEEDS_CONTEXT and len(re.sub(r"\s", "", context)) < MIN_CONTEXT:
         errors.append("状況の欄（<p class=\"rh-context\">）が無いか短すぎます。何の・どこの話か、いまどうなっているか、"
                       "なぜいま決めるかを 1〜2 文で書く")
@@ -237,6 +261,9 @@ def main():
         bad += 1
     for e in tidied_errors(args.page, text, args.id):
         print("NG 置き場所: " + e)
+        bad += 1
+    for e in heading_errors(text, args.id):
+        print("NG 見出し: " + e)
         bad += 1
     if args.id:
         for n in shelf_notes(args.page, text, args.id) + now_notes(args.page, parser.key):

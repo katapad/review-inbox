@@ -22,6 +22,7 @@ CASES = [
     ("題が「この」で始まると NG", "decide", "<h3>この文面で、取引先の担当の方へ送ってよいかどうか</h3>" + GOOD_CTX + OPTS, "この・その"),
     ("状況の欄が無いと NG", "decide", "<h3>地図でお店のマーカーを押したとき、右の一覧をそのお店まで自動でスクロールするか</h3>" + OPTS, "状況の欄"),
     ("会話の続きは NG", "decide", "<h3>地図でお店のマーカーを押したとき、右の一覧をそのお店まで自動でスクロールするか</h3>" + GOOD_CTX + OPTS + "<p>言い直します。マーカーの話です</p>", "会話の続き"),
+    ("題に「今日」があると NG", "approve", "<h3>今日の試食会で出すパンを、この 3 つに決めて準備を始めてよいか</h3>" + GOOD_CTX, "日付で書く"),
     ("題のファイル名は NG", "approve", "<h3>画面を出す仕組み deploy-web.yml を変えてよいか確かめたい</h3>" + GOOD_CTX, "ファイル名"),
     ("選択肢が 1 つだと NG", "decide", "<h3>地図でお店のマーカーを押したとき、右の一覧をそのお店まで自動でスクロールするか</h3>" + GOOD_CTX + '<ol class="rh-options"><li data-option="A">スクロールする案でいく</li></ol>', "2 つ未満"),
     ("報告は状況の欄が無くても通る", "report", "<h3>地図でお店のマーカーを押すと、右の一覧がそのお店まで自動でスクロールするようにしました</h3><p>済んだこと</p>", None),
@@ -43,6 +44,13 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, CHECK, page, "--id", "nothing"], capture_output=True, text=True)
     ok.append(r.returncode == 1)
     print(("OK  " if ok[-1] else "NG  ") + "無い id を渡すと NG")
+    for heading, expect in (("【決めること】配達", 1), ("今、決めてほしいこと", 1), ("【配達】決めること", 0)):
+        with open(page, "w", encoding="utf-8") as f:
+            f.write(f'<html data-review-key="k" data-review-mode="inbox"><body><section class="rh-section"><h2>{heading}</h2><article class="rh-card" data-review-id="c" data-review-kind="decide" data-review-owner="t">'
+                    "<h3>地図でお店のマーカーを押したとき、右の一覧をそのお店まで自動でスクロールするか</h3>" + GOOD_CTX + OPTS + "</article></section></body></html>")
+        r = subprocess.run([sys.executable, CHECK, page, "--id", "c"], capture_output=True, text=True)
+        ok.append(("NG 見出し" in r.stdout) == bool(expect) and r.returncode == expect)
+        print(("OK  " if ok[-1] else "NG  ") + f"節の見出し「{heading}」は" + ("NG" if expect else "通る") + ("" if ok[-1] else " — " + r.stdout.strip()[:300]))
 
     # 片付けたカードの畳んだ箱の中に、答えていないカードを足したら NG。答えたカードは箱の中にあってよい
     card = ('<article class="rh-card" data-review-id="{0}" data-review-kind="decide" data-review-owner="t">'

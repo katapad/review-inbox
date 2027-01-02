@@ -46,6 +46,7 @@ from serve import (OPEN_TAB, _answered, _card_info, _page_key, _project_of, _put
 from upgrade import running  # noqa: E402
 from keepalive import temporary  # noqa: E402
 from tasks import Tasks  # noqa: E402
+from cardcheck import about_of  # noqa: E402
 
 PORT = int(os.environ.get("REVIEW_INBOX_PORTAL_PORT") or 52040)
 CONFIG = os.path.expanduser(os.environ.get("REVIEW_INBOX_CONFIG_DIR") or "~/.config/review-inbox")
@@ -211,7 +212,7 @@ class Pages:
         except OSError:
             return None
         m = re.search(r'data-review-key\s*=\s*"([^"]+)"', text)
-        page = {"name": _project_of(text), "key": _page_key(html.unescape(m.group(1))), "cards": _card_info(text)} if m else None
+        page = {"name": _project_of(text), "key": _page_key(html.unescape(m.group(1))), "cards": _card_info(text), "about": about_of(text)} if m else None
         with self.lock:
             self.kept[path] = (stamp, page)
         return page
@@ -243,7 +244,7 @@ def pages_of(root, info, pages):
         answers = os.path.join(review_dir, "feedback", key + ".json")
         now_path = os.path.join(review_dir, "feedback", key + ".now.json")
         done = _answered(load_json(answers, {}).get("items") or [])
-        waiting = [{"id": rid, "title": c.title, "kind": c.kind, "urgent": c.urgent, "topic": c.topic}
+        waiting = [{"id": rid, "title": c.title, "kind": c.kind, "urgent": c.urgent, "topic": c.topic, **page["about"].get(rid, {"section": "", "context": ""})}
                    for rid, c in cards.items() if rid not in done]
         shelf = _shelf(review_dir, key)
         held = {topic for topic, entry in shelf.items() if not entry["back"]}
@@ -340,13 +341,19 @@ def away_now(state):
     return {k: v for k, v in away.items() if isinstance(v, str) and v > now} if isinstance(away, dict) else {}
 
 
+def off_now(state):
+    """表で隠してある案件の ID。"""
+    off = state.get("off")
+    return [x for x in off if isinstance(x, str)] if isinstance(off, list) else []
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     inboxes = Inboxes()
     focus = Focus()
     agents = Agents()
     pages = Pages()
-    tasks = Tasks(CONFIG)
-    state_lock = threading.Lock()  # portal.json は、並び順と外した行が別々に書き換える
+    tasks = Tasks(CONFIG, Agents.command)
+    state_lock = threading.Lock()  # portal.json は、並び順・外した行・隠した案件が、別々に書き換える
 
     def _pages(self):
         pages = [page for root, info in self.inboxes.roots_now().items() for page in pages_of(root, info, self.pages)]
@@ -390,7 +397,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(200, {"pages": self._pages(), "order": load_json(STATE, {}).get("order") or [],
                                     "focus": self.focus.state()})
         if path == "/api/tasks":
-            return self._json(200, self.tasks.now(self._pages(), self.agents.live(), away_now(load_json(STATE, {}))))
+            return self._json(200, self.tasks.now(self._pages(), self.agents.live(), away_now(load_json(STATE, {})), off_now(load_json(STATE, {}))))
         if path == "/api/ping":
             return self._json(200, {"ok": True, "app": "review-inbox-portal"})
         if path == "/theme.css":
@@ -436,6 +443,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._keep(change)
         return self._json(200, {"ok": True, "until": until if body["on"] else None})
 
+    def _off(self):
+        """案件を表から隠す。off が false なら出す。隠すのは表の中だけで、担当のエージェントには伝えない。"""
+        body = self._body()
+        body = body if isinstance(body, dict) else {}
+        page, off = body.get("id"), body.get("off")
+        if not isinstance(page, str) or not page or not isinstance(off, bool):
+            return self._json(400, {"error": "id must be a string, and off must be true or false"})
+        self._keep(lambda state: {**state, "off": [x for x in off_now(state) if x != page] + [page] * off})
+        return self._json(200, {"ok": True})
+
+    def _chat(self):
+        """ボットの作業を受け持つチャットを、Orca で開く。"""
+        body = self._body()
+        number = body.get("number") if isinstance(body, dict) else None
+        if not isinstance(number, int) or not self.tasks.items.open_chat(number):
+            return self._json(404, {"error": "no such chat"})
+        if sys.platform == "darwin" and not os.environ.get("REVIEW_INBOX_PORTAL_NO_OPEN"):
+            subprocess.run(["open", "-a", "Orca"], capture_output=True)
+        return self._json(200, {"ok": True})
+
     def _shelf(self):
         """「全案件」の表からの棚上げ。質問箱のサーバーが止まっていてもできるよう、質問箱のファイルに直接書く。"""
         body = self._body()
@@ -460,6 +487,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._shelf()
         if path == "/api/away":
             return self._away()
+        if path == "/api/off":
+            return self._off()
+        if path == "/api/chat":
+            return self._chat()
         if path == "/api/order":
             return self._order()
         return self._json(404, {"error": "not found"})

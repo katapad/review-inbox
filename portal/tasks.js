@@ -21,17 +21,19 @@
   var oldest = null;
   var sel = null;
   var picked = new Set();
-  var project = '';
+  var only = new Set(); // 1 つでもあれば、その案件だけを出す。隠してある案件も、ここに入っているあいだは出す
   var filter = 'today';
   var FILTERS = [
-    ['today', '今日確認する', function (r) { return !out(r) && r.state === 'owner'; }],
+    ['today', 'に確認する', function (r) { return !out(r) && r.state === 'owner'; }],
     ['all', '全部', function (r) { return !out(r); }],
     ['old', '2 週間以上動いていない', function (r) { return !out(r) && r.days >= 14; }],
-    ['moved', '今日動いた', function (r) { return !out(r) && r.days === 0; }],
+    ['moved', 'に動いた', function (r) { return !out(r) && r.days === 0; }],
     ['out', '外した作業', out]
   ];
 
   function out(r) { return !!(r.away || r.shelf); }
+  function visible(id) { return only.size ? only.has(id) : !projects[id].off; }
+  function shown(r) { return visible(r.project); }
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function load(k) { try { return localStorage.getItem('portal-' + k); } catch (e) { return null; } }
   function store(k, v) { try { localStorage.setItem('portal-' + k, v); } catch (e) { /* 残せなくても動く */ } }
@@ -41,6 +43,9 @@
   function hm(t) { var d = new Date(t); return d.getHours() + ':' + two(d.getMinutes()); }
   function ymd(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); }
   function byDays(a, b) { return b.days - a.days; }
+  // 上から順に見ていく一覧の並び。急ぎを先にし、同じ日の作業は、案件を行き来しないようにまとめる
+  function byTurn(a, b) { return !!b.urgent - !!a.urgent || byDays(a, b) || a.pj.look.name.localeCompare(b.pj.look.name, 'ja'); }
+  function listed() { return filter === 'today'; }
   function row(id) { return all.filter(function (r) { return r.id === id; })[0]; }
   function dayText(r) { return r.days ? r.days + ' 日前' : '今日'; }
   function ago(r) { return r.state === 'owner' ? (r.days ? r.days + ' 日前' : '今日') + 'から待っています' : r.days ? r.days + ' 日前に更新' : '今日更新'; }
@@ -68,7 +73,9 @@
       return r;
     });
     picked.forEach(function (id) { if (!row(id)) picked.delete(id); });
+    only.forEach(function (id) { if (!projects[id]) only.delete(id); });
     view();
+    tell();
     stamp();
     var now = JSON.stringify([all, got.loading]);
     if (now === drawn || drag) return;
@@ -100,49 +107,65 @@
   /* ===== 描く ===== */
   function view() {
     var f = active(filter);
-    if (project && !all.some(function (r) { return f(r) && r.project === project; })) project = '';
-    rows = all.filter(function (r) { return f(r) && (!project || r.project === project); });
+    rows = all.filter(function (r) { return f(r) && shown(r); });
     states.forEach(function (s) { s.list = rows.filter(function (r) { return r.state === s.key; }).sort(byDays); });
     oldest = rows.slice().sort(byDays)[0] || null;
   }
   function lanes() {
     var open = states.filter(function (s) { return s.on && s.list.length; });
+    if (listed()) return [rows.slice().sort(byTurn)];
     if (phone.matches) return [rows.filter(function (r) { return open.some(function (s) { return s.key === r.state; }); }).sort(byDays)];
     return open.map(function (s) { return s.list; });
   }
   function order() { return [].concat.apply([], lanes()); }
 
   function drawFilters() {
-    var count = {}, f = active(filter);
-    all.filter(f).forEach(function (r) { count[r.project] = (count[r.project] || 0) + 1; });
-    $('flt').innerHTML = '<div class="fl">' + FILTERS.map(function (x, i) {
-      var n = all.filter(x[2]).length;
-      return x[0] === 'out' && !n && filter !== 'out' ? '' : '<button type="button" class="fb" data-f="' + x[0] + '" aria-pressed="' + (filter === x[0]) + '">' + x[1] + '<b>' + n + '</b><kbd>' + (i + 1) + '</kbd></button>';
-    }).join('') + '</div><div class="fl pj">' + Object.keys(count).sort(function (a, b) { return count[b] - count[a]; }).map(function (id) {
-      return '<button type="button" class="fb" data-pj="' + esc(id) + '" aria-pressed="' + (project === id) + '">' + mark(projects[id]) + esc(projects[id].look.name) + '<b>' + count[id] + '</b></button>';
-    }).join('') + '</div>';
+    $('flt').innerHTML = FILTERS.map(function (x, i) {
+      var n = all.filter(function (r) { return x[2](r) && shown(r); }).length;
+      return x[0] === 'out' && !n && filter !== 'out' ? '' : '<button type="button" class="fb" data-f="' + x[0] + '" aria-pressed="' + (filter === x[0]) + '">' + (x[0] === 'today' || x[0] === 'moved' ? md(Date.now()) + ' ' : '') + x[1] + '<b>' + n + '</b><kbd>' + (i + 1) + '</kbd></button>';
+    }).join('');
+  }
+  // 目のアイコンはポータルの左の列にあるので、どの案件を隠しているかを伝える
+  var told = '';
+  function tell() {
+    var d = { type: 'review-inbox-portal-hidden', ids: Object.keys(projects).filter(function (id) { return !visible(id); }), only: only.size > 0 };
+    var now = JSON.stringify(d);
+    if (!inPortal || !data || now === told) return;
+    told = now;
+    window.parent.postMessage(d, location.origin);
   }
   function drawCounts() {
+    // 一覧にあるのは「あなた待ち」だけなので、状態ごとの件数は出さない
+    $('kpis').hidden = listed();
     $('kpis').innerHTML = states.map(function (s) {
       var n = s.list.length;
       return '<button type="button" class="k ' + s.key + '" data-k="' + s.key + '" aria-pressed="' + s.on + '"' + (n ? '' : ' disabled') + '><span class="hd"><span class="l">' + s.label + '</span></span><span class="v">' + n + '<span class="chk"></span></span></button>';
     }).join('') + (oldest ? '<button type="button" class="oldest" data-id="' + esc(oldest.id) + '"><span class="hd"><span class="l">いちばん長く更新されていない作業</span></span><span class="v">'
       + (oldest.days ? oldest.days + '<small>日前</small>' : '今日') + '<span class="n">' + esc(oldest.name) + '</span></span></button>' : '');
   }
+  // 一覧の 1 行では、題を切らずに出す
+  function line(r, i) {
+    return '<li><span class="no">' + (i + 1) + '</span>' + pill(r, 'ln') + '</li>';
+  }
   function pill(r, cls, style) {
+    var ln = cls === 'ln';
     var on = sel === r.id;
     return '<button type="button" class="pill ' + (r.state === 'owner' ? 'o ' : '') + (r === oldest ? 'max ' : '') + (on ? 'sel ' : '') + (picked.has(r.id) ? 'picked ' : '') + (cls || '') + '" data-id="' + esc(r.id) + '" tabindex="' + (on ? 0 : -1) + '"' + (style ? ' style="' + style + '"' : '')
-      + ' aria-pressed="' + on + '" aria-label="' + esc([r.name, r.pj.look.name, NAMES[r.state], r.tag, ago(r)].join('。')) + '"><span class="n">' + esc(r.name) + '</span>'
-      + '<span class="t">' + mark(r.pj) + '<span class="d">' + dayText(r) + '</span><span class="tg">' + (r.urgent ? '急ぎ・' : '') + esc(r.tag) + '</span></span></button>';
+      + ' aria-pressed="' + on + '" aria-label="' + esc([r.title, r.pj.look.name, NAMES[r.state], r.tag, ago(r)].join('。')) + '"><span class="n">' + esc(ln ? r.title : r.name) + '</span>'
+      + '<span class="t">' + mark(r.pj) + (ln ? '<span class="pn">' + esc(r.pj.look.name) + '</span>' : '') + '<span class="d">' + dayText(r) + '</span><span class="tg">' + (r.urgent ? '急ぎ・' : '') + esc(r.tag) + '</span></span></button>';
   }
   function emptyText() {
     if (!data) return '作業を読んでいます';
     if (data.loading && !all.length) return 'GitHub の Issue と PR を読んでいます';
+    // ほかの案件に当てはまる作業があるのに、何も無いと読ませない
+    if (all.some(function (r) { return active(filter)(r) && !shown(r); })) return '表示している案件には、この絞り込みに当てはまる作業はありません';
     return filter === 'today' ? 'いま確認するものはありません' : filter === 'out' ? '外した作業はありません' : 'この絞り込みに当てはまる作業はありません';
   }
   function drawChart() {
-    var shown = states.filter(function (s) { return s.on && s.list.length; });
-    if (!shown.length) { plot.innerHTML = '<p class="none">' + emptyText() + '</p>'; return; }
+    var open = states.filter(function (s) { return s.on && s.list.length; });
+    plot.parentNode.classList.toggle('listed', listed());
+    if (listed() && open.length) { plot.innerHTML = '<ol class="tl">' + order().map(line).join('') + '</ol>'; return; }
+    if (!open.length) { plot.innerHTML = '<p class="none">' + emptyText() + '</p>'; return; }
     plot.innerHTML = '<div class="lab"></div><div class="lanes"></div>';
     var width = plot.querySelector('.lanes').clientWidth;
     if (width < 240) return;
@@ -154,7 +177,7 @@
     var max = Math.max(14, oldest.days + 2);
     var x = function (d) { return Math.round((1 - d / max) * width); };
     var labels = '', body = '';
-    shown.forEach(function (s) {
+    open.forEach(function (s) {
       // 横に重なる作業は、同じ左端に積む
       var stacks = [];
       s.list.forEach(function (r) {
@@ -180,7 +203,7 @@
   }
   function drawList() {
     var list = lanes()[0] || [], week = null, day = null, html = '';
-    if (!phone.matches) { vt.innerHTML = ''; return; }
+    if (!phone.matches || listed()) { vt.innerHTML = ''; return; }
     list.forEach(function (r) {
       var w = Math.floor(r.days / 7);
       if (r.days !== day && day !== null) html += '</div>';
@@ -196,10 +219,10 @@
     return '<button type="button" class="btn' + (main ? ' p' : '') + '" ' + attrs + '><span class="bl">' + label + '</span><span class="sp"><kbd>' + key + '</kbd></span></button>';
   }
   function asks(r) {
-    var shown = r.asks.slice(0, 6);
-    return '<ul class="al">' + shown.map(function (a) {
+    var first = r.asks.slice(0, 6);
+    return '<ul class="al">' + first.map(function (a) {
       return '<li>' + (a.card ? '<button type="button" data-card="' + esc(a.card) + '">' + esc(a.text) + '</button>' : esc(a.text)) + '</li>';
-    }).join('') + '</ul>' + (r.asks.length > shown.length ? '<p class="more">ほか ' + (r.asks.length - shown.length) + ' 件は、質問箱で見られます</p>' : '');
+    }).join('') + '</ul>' + (r.asks.length > first.length ? '<p class="more">ほか ' + (r.asks.length - first.length) + ' 件は、質問箱で見られます</p>' : '');
   }
   function outText(r) {
     if (r.shelf) return '<div class="ask"><small>棚上げした理由</small>' + esc(r.shelf.reason) + '<p class="more">' + (r.shelf.until ? r.shelf.until.split('-').map(Number).slice(1).join('/') + ' に戻ります' : '戻すまで、棚上げのままです') + '</p></div>';
@@ -210,23 +233,24 @@
     if (!r) return '<div class="db empty">' + (rows.length ? '作業を選ぶと、ここに詳細が出ます' : emptyText()) + '</div>';
     var mine = r.state === 'owner', list = order();
     var now = r.pj.now;
-    var facts = [['タイトル', r.title !== r.name && !r.asks.length && r.title !== r.reason ? r.title : ''], ['ブランチ', r.branch], ['作業の状況', r.work],
+    var facts = [['ブランチ', r.branch], ['作業の状況', r.work], ['終わりの条件', r.goal], ['担当のボット', r.bot],
       ['この案件でいましていること', r.kind === 'run' ? '' : now.text + (now.text && now.old ? '（' + now.old + ' 日前に書かれた文）' : '')], ['この案件で今日終わったこと', now.done.join('、')]];
     return '<div class="ph"><span class="badges"><span class="badge' + (mine ? ' o' : '') + '">' + NAMES[r.state] + '</span><span class="badge">' + esc(r.tag) + '</span></span>'
       + '<span class="nav"><button type="button" data-step="-1" aria-label="前の作業">前</button><span>' + (list.indexOf(r) + 1) + ' / ' + list.length + '</span><button type="button" data-step="1" aria-label="次の作業">次</button></span>'
       + '<button type="button" class="x" data-close aria-label="閉じる">✕</button></div>'
-      + '<div class="db"><p class="ppj">' + mark(r.pj) + esc(r.pj.look.name) + '</p><h3>' + esc(r.name) + '</h3>'
+      + '<div class="db"><p class="ppj">' + mark(r.pj) + esc(r.pj.look.name) + '</p><h3>' + esc(r.title) + '</h3>'
       + '<div class="days">' + (r.days ? '<b>' + r.days + '</b>日前' : '<b>今日</b>') + '<span>' + r.since + (mine ? ' から待っています' : ' に更新') + '</span></div>'
       + outText(r)
-      + '<div class="ask' + (mine ? ' o' : '') + '"><small>' + WHY[r.state] + '</small>' + (mine && r.asks.length ? asks(r) : esc(r.reason)) + '</div>'
+      + '<div class="ask' + (mine ? ' o' : '') + '"><small>' + (mine && r.kind === 'card' && r.asks.length === 1 ? '状況' : WHY[r.state]) + '</small>' + (mine && r.asks.length > 1 ? asks(r) : esc(r.reason)) + '</div>'
       + '<div class="acts">' + (r.kind === 'card' ? button('data-open', '質問箱で答える', 'Enter', true) : '')
       + (r.url ? '<a class="btn p" data-gh href="' + esc(r.url) + '" target="_blank" rel="noopener"><span class="bl">GitHub で ' + esc(r.issue) + ' を開く</span><span class="sp"><kbd>Enter</kbd></span></a>' : '')
+      + (r.kind === 'item' ? button('data-chat="' + r.number + '"', 'Orca のチャットを開く', 'Enter', true) : '')
       + (r.kind === 'run' || r.kind === 'note' && !r.url ? button('data-open', '質問箱を開く', 'Enter', true) : '')
       + button('data-away', out(r) ? '戻す' : '明日まで外す', 'Z') + (r.topic && !out(r) ? button('data-shelve', '話題を棚上げする', '⇧Z') : '') + '</div>'
       + '<dl>' + facts.map(function (f) { return f[1] ? '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>' : ''; }).join('') + '</dl></div>'
       + '<div class="hint"><span><kbd>J</kbd><kbd>K</kbd> 次・前の作業</span><span><kbd>?</kbd> キー操作の一覧</span></div>';
   }
-  function pillOf(id) { return document.querySelector((phone.matches ? '.vt' : '.chart') + ' .pill[data-id="' + CSS.escape(id) + '"]'); }
+  function pillOf(id) { return document.querySelector((phone.matches && !listed() ? '.vt' : '.chart') + ' .pill[data-id="' + CSS.escape(id) + '"]'); }
   function select(id, opts) {
     opts = opts || {};
     sel = id;
@@ -245,13 +269,14 @@
   function focused() {
     var a = document.activeElement, d = a && a.dataset;
     if (!d || !a.closest('.wrap')) return null;
-    var name = ['f', 'pj', 'k', 'id', 'step', 'card', 'open', 'away', 'shelve', 'gh'].filter(function (k) { return k in d; })[0];
+    var name = ['f', 'k', 'id', 'step', 'card', 'open', 'chat', 'away', 'shelve', 'gh'].filter(function (k) { return k in d; })[0];
     return name ? { box: '#' + a.closest('[id]').id, at: '[data-' + name + '="' + CSS.escape(d[name]) + '"]', pill: a.classList.contains('pill') } : null;
   }
   function render(prefer) {
     var was = focused(), before = order().map(function (r) { return r.id; }), at = before.indexOf(sel);
     still = true;
     view();
+    tell();
     drawFilters(); drawCounts();
     var list = order();
     if (prefer && list.some(function (r) { return r.id === prefer; })) sel = prefer;
@@ -289,11 +314,38 @@
     var days = w.ls[w.a][w.b].days;
     go((w.ls[w.a + n] || []).slice().sort(function (x, y) { return Math.abs(x.days - days) - Math.abs(y.days - days); })[0]);
   }
-  function setFilter(name, pj) {
+  function allStates() { states.forEach(function (s) { s.on = true; }); }
+  function setFilter(name) {
     filter = name;
-    project = pj;
-    states.forEach(function (s) { s.on = true; });
+    allStates();
     render();
+  }
+  // その案件だけを出す。もうその案件だけなら、全部に戻す
+  function showOnly(id) {
+    var had = only.size === 1 && only.has(id);
+    only.clear();
+    if (!had) only.add(id);
+    allStates();
+    render();
+  }
+  function onlyKey() {
+    var r = row(sel);
+    if (r) showOnly(r.project);
+    else if (only.size) { only.clear(); render(); }
+  }
+  // 案件を隠すか、戻す。一部の案件だけを出しているあいだは、そこに足すか外すだけで、隠した記録は変えない
+  function toggleEye(id) {
+    // 質問箱の無いボットは左の列に並ばないので、隠すと戻せなくなる
+    if (!only.size && !projects[id].url) { say('左の列に無い案件は隠せません'); return; }
+    if (!only.size) { setOff(id, !projects[id].off); return; }
+    if (only.has(id)) only.delete(id); else only.add(id);
+    allStates();
+    render();
+  }
+  function setOff(id, off) {
+    var name = projects[id].look.name;
+    put('api/off', { id: id, off: off }).then(function () { if (off) say('「' + name + '」を隠しました。左の列の目のアイコンで戻せます'); },
+      function () { say('切り替えられませんでした。もう一度押してください'); });
   }
   function toggleState(key) {
     var s = states.filter(function (x) { return x.key === key; })[0];
@@ -313,7 +365,7 @@
     else location.href = r.pj.url + hash;
   }
   function openMain() {
-    var b = pane.querySelector('[data-open], [data-gh]');
+    var b = pane.querySelector('[data-open], [data-chat], [data-gh]');
     if (b) b.click();
   }
 
@@ -348,7 +400,7 @@
   function openShelve(r) {
     if (!r || !r.topic || out(r)) return;
     shelve.innerHTML = '<form><p class="ppj">' + mark(r.pj) + esc(r.pj.look.name) + '</p><h2 id="shelve-title">「' + esc(r.topic) + '」を棚上げする</h2>'
-      + '<p class="note">この話題のカード ' + r.asks.length + ' 件を、件数・通知・期限から外します。担当のエージェントにも、棚上げしたことが届きます。</p>'
+      + '<p class="note">この話題のカード ' + all.reduce(function (n, x) { return n + (x.pj === r.pj && x.topic === r.topic && !x.shelf ? x.asks.length : 0); }, 0) + ' 件を、件数・通知・期限から外します。担当のエージェントにも、棚上げしたことが届きます。</p>'
       + '<label>理由<textarea name="reason" rows="2" required maxlength="500" placeholder="例: 来月の試食会の準備を先にするため"></textarea></label>'
       + '<fieldset><legend>戻す時期</legend><label><input type="radio" name="when" value="date" checked>日付を指定</label><input type="date" name="date" required aria-label="戻す日" min="' + ymd(1) + '" value="' + ymd(30) + '">'
       + '<label><input type="radio" name="when" value="hand">自分が戻すまで</label></fieldset>'
@@ -457,7 +509,10 @@
   function pick(r) {
     toggleCmd(false);
     // いまの絞り込みで見えない作業は、見える絞り込みに替えてから選ぶ
-    if (!order().some(function (x) { return x.id === r.id; })) setFilter(out(r) ? 'out' : 'all', '');
+    if (!order().some(function (x) { return x.id === r.id; })) {
+      if (!shown(r)) { only.clear(); if (r.pj.off) only.add(r.project); }
+      setFilter(out(r) ? 'out' : 'all');
+    }
     select(r.id, { focus: true, sheet: true });
   }
   q.addEventListener('input', search);
@@ -492,13 +547,13 @@
   });
   var sheetClose = function () { pane.classList.remove('on'); scrim.classList.remove('on'); };
   var CLICKS = {
-    f: function (v) { setFilter(v, project); },
-    pj: function (v) { setFilter(filter, project === v ? '' : v); },
+    f: setFilter,
     k: toggleState,
     step: function (v) { step(Number(v)); },
     close: sheetClose,
     card: function (v) { openInbox(row(sel), v); },
     open: function () { openInbox(row(sel)); },
+    chat: function (v) { put('api/chat', { number: Number(v) }).catch(function () { say('Orca でチャットを開けませんでした'); }); },
     away: function () { toggleAway(row(sel)); },
     shelve: function () { openShelve(row(sel)); },
     awayMany: function () { var list = pickedRows().filter(function (r) { return !out(r); }); clearPick(); setAway(list, true); },
@@ -544,9 +599,11 @@
     else if (on) { if (key === 'Escape') toggle(help, false); else if (key !== 'Tab') return; }
     else if (key === 'Escape') { if (pane.classList.contains('on')) sheetClose(); else clearPick(); }
     else if (key === '/') toggleCmd(true);
-    else if (/^[1-5]$/.test(key)) setFilter(FILTERS[key - 1][0], project);
+    else if (/^[1-5]$/.test(key)) setFilter(FILTERS[key - 1][0]);
     else if (key === 'z') { if (e.shiftKey) openShelve(row(sel)); else if (!e.repeat) toggleAway(row(sel)); }
     else if (key === 'x') togglePick(sel);
+    else if (key === 's') onlyKey();
+    else if (key === 'o') { if (row(sel) && !e.repeat) toggleEye(row(sel).project); }
     else if (MOVES[key]) MOVES[key]();
     // ボタンの上の Enter は、そのボタンを押す
     else if (key === 'Enter' && !e.target.closest('a, button:not(.pill)')) openMain();
@@ -560,6 +617,12 @@
     if (!window.innerWidth) return;
     if (!phone.matches) sheetClose();
     resizeTimer = setTimeout(function () { render(); tick(); }, 80);
+  });
+  // ポータルの左の列で、目のアイコンを押したとき
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!inPortal || e.source !== window.parent || e.origin !== location.origin || !d || d.type !== 'review-inbox-portal-eye' || !projects[d.id]) return;
+    (d.only ? showOnly : toggleEye)(d.id);
   });
   // 質問箱の側で、案件の名前や色を変えたとき
   window.addEventListener('storage', function (e) { if (e.key === 'portal-looks') tick(); });
