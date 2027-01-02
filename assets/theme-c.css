@@ -23,6 +23,7 @@
   --c-hang:0 0 0 1px rgb(30 32 35 / .06),0 18px 36px -18px rgb(30 32 35 / .22),0 40px 80px -40px rgb(30 32 35 / .16);
   --c-pop:0 0 0 1px rgb(30 32 35 / .06),0 20px 40px -16px rgb(30 32 35 / .28);
   --c-lift:0 -1px 0 rgb(30 32 35 / .05),0 -18px 40px -24px rgb(30 32 35 / .18);
+  --rh-section-gap:48px;
   color-scheme:light;
 }
 /* ---- 色のトークン（ダーク）: 端末がダークで、ライトを選んでいないとき ---- */
@@ -222,7 +223,7 @@ body{font-size:var(--rh-fs-md);line-height:1.8;font-variant-numeric:tabular-nums
 /* ---- 節 ---- */
 .rh-section{margin:72px auto 176px}
 .rh-section>h2{font-weight:300;letter-spacing:.02em;line-height:1.4}
-.rh-section>p{margin:6px 0 48px;font-size:14px}
+.rh-section>p{margin:6px 0 var(--rh-section-gap);font-size:14px}
 .rh-grid{gap:136px}
 body.rh-two .rh-grid{gap:96px 64px}
 
@@ -434,7 +435,7 @@ body.rh-two .rh-card>.rh-links{margin-top:12px}
   /* スマホでは、保存先があるときの JSON でコピーと、キー操作向けの前後の移動を出さない */
   .rh-bar-tools>.rh-copy:not([data-primary]),.rh-bar-tools>.rh-nav{display:none}
   .rh-section{margin:48px auto 120px}
-  .rh-section>p{margin-bottom:32px}
+  :root{--rh-section-gap:32px}
   .rh-grid{gap:88px}
   .rh-card h3{font-size:22px}
   .rh-shots{gap:20px 16px}

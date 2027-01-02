@@ -151,6 +151,16 @@ def main():
             count, box, dialog = tab.locator(".rh-count"), tab.locator(".rh-shelf-item"), tab.locator(".rh-shelf-dialog")
             one = lambda rid: tab.locator(f'[data-review-id="{rid}"]')  # noqa: E731
             check("まだ答えていないカードがある節の見出しに、棚上げのボタンが出る", tab.locator(".rh-shelf-btn").count() == 4, str(tab.locator(".rh-shelf-btn").count()))
+            gaps = tab.evaluate("""() => {
+                const sec = document.querySelector('.rh-section'), gap = (a, b) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom);
+                const heads = [...document.querySelectorAll('.rh-section > h2')].map(h => gap(h, h.nextElementSibling));
+                const box = sec.parentNode.appendChild(document.createElement('div'));
+                box.innerHTML = '<div class="rh-section"><h2>題</h2><p>説明</p><article class="rh-card">1</article><div class="rh-grid"> </div><article class="rh-card">2</article><h3>小見出し</h3><article class="rh-card">3</article></div>';
+                const k = [...box.firstChild.children], more = [gap(k[1], k[2]), gap(k[2], k[4]), gap(k[5], k[6])];
+                box.replaceWith();
+                return [heads, more, document.querySelector('.rh-shelf-btn').offsetHeight];
+            }""")
+            check("説明文の無い節でも、見出しとカードの間が空く。直接並べたカードの間も空き、ボタンは見出しより高くならない", gaps == [[22] * 4, [22, 22, 12], 28], str(gaps))
             check("棚上げの前は 5 件", "5 件" in count.inner_text(), count.inner_text())
             tab.keyboard.press("j")
             tab.keyboard.press("z")

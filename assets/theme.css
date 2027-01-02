@@ -35,6 +35,7 @@
   --b-sh:37,42,45;    --b-sh-k:1;   /* 溝と影 */
   --b-photo:0 0 0 1px rgba(255,255,255,.06),0 10px 40px rgba(0,0,0,.45);
   --b-bar-bg:rgb(215 218 216 / .92);
+  --rh-section-gap:22px;
   color-scheme:light;
 }
 /* ---- 色のトークン（ダーク）: 端末がダークで、ライトを選んでいないとき ---- */
@@ -283,7 +284,7 @@ body{font-size:var(--rh-fs-md);line-height:1.7;font-feature-settings:"palt" 1}
 /* ===== 節 ===== */
 .rh-section{margin:36px auto 64px}
 .rh-section>h2{font-weight:400;letter-spacing:.02em;line-height:1.3}
-.rh-section>p{margin:4px 0 22px;color:var(--b-ink-2);font-size:13.5px}
+.rh-section>p{margin:4px 0 var(--rh-section-gap);color:var(--b-ink-2);font-size:13.5px}
 .rh-grid{gap:24px}
 body.rh-two .rh-grid{gap:24px}
 

@@ -29,7 +29,7 @@
 | ピンとトーストの色 | `--rh-pin-bg` `--rh-pin-ink` `--rh-pin-ring` `--rh-toast-bg` `--rh-toast-ink` |
 | フォント・文字サイズ | `--rh-font` `--rh-font-head` `--rh-font-num` `--rh-fs-xs` `--rh-fs-sm` `--rh-fs-md` `--rh-fs-lg` `--rh-fs-xl` `--rh-fs-title` `--rh-weight-bold` |
 | 角丸・影 | `--rh-radius-sm` `--rh-radius-md` `--rh-radius-lg` `--rh-radius-pill` `--rh-shadow-sm` `--rh-shadow-md` `--rh-shadow-lg` |
-| 間隔・寸法 | `--rh-space-1`〜`--rh-space-6` `--rh-page-max` `--rh-gutter` `--rh-seg-h` `--rh-seg-hit` `--rh-seg-gap` `--rh-side-w` `--rh-thumb-h` `--rh-pin-size` `--rh-dot-size` `--rh-stage-pad` `--rh-choice-h` `--rh-frame-pad` `--rh-shot-max-h` `--rh-shot-min-h` `--rh-inbox-step` |
+| 間隔・寸法 | `--rh-space-1`〜`--rh-space-6` `--rh-section-gap` `--rh-page-max` `--rh-gutter` `--rh-seg-h` `--rh-seg-hit` `--rh-seg-gap` `--rh-side-w` `--rh-thumb-h` `--rh-pin-size` `--rh-dot-size` `--rh-stage-pad` `--rh-choice-h` `--rh-frame-pad` `--rh-shot-max-h` `--rh-shot-min-h` `--rh-inbox-step` |
 | トランジションの長さ | `--rh-dur-fast` `--rh-dur` `--rh-dur-slow` `--rh-dur-cut` `--rh-ease` |
 | 見る画面を開くときのトランジション | `--rh-open-transition` |
 
